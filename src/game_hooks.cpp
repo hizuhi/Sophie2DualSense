@@ -32,6 +32,8 @@ constexpr uintptr_t RVA_QUAKE_SET_PRESET   = 0x38A5A0; // (this, id, float inten
 
 // VTables in .rdata (zero code-byte patching!)
 constexpr uintptr_t VT_EX_SOUND_EFFECT     = 0x11E9978; // slot 4 = Play(this, PlayParam*, outHandle*)
+constexpr uintptr_t VT_KTGL_SOUND_DEVICE   = 0x142F3D0; // slot 109 (+0x368) = Low-level KTGL Play(this, KtglPlayParam*, outHandle*)
+constexpr uintptr_t RVA_KTGL_SOUND_PLAY    = 0xB809A0;  // Verified expected entry at VT_KTGL_SOUND_DEVICE[109]
 constexpr uintptr_t VT_GAMEMODE_BATTLE     = 0x103BB40; // slot 1 = Update(this, float dt)
 constexpr uintptr_t VT_GAMEMODE_MIX        = 0xE12378;  // slot 1 = Update(this, float dt)
 constexpr uintptr_t VT_MINIGAME_FISHING    = 0xD7EE10;  // slot 13 = Update(this, float dt)
@@ -64,6 +66,7 @@ InlineHook g_hkQuakePreset;
 
 // VTable hooks
 VTablePatch g_vtExSoundEffectPlay;
+VTablePatch g_vtKtglSoundPlay;
 VTablePatch g_vtBattleUpdate;
 VTablePatch g_vtMixUpdate;
 VTablePatch g_vtFishingUpdate;
@@ -80,6 +83,7 @@ using FnPlaySe2D      = int(__fastcall*)(const void* param);
 using FnPlaySe3D      = uint32_t(__fastcall*)(const void* param);
 using FnPlaySeEx      = uint32_t(__fastcall*)(const void* param, uint8_t flag);
 using FnExSePlay      = uint8_t(__fastcall*)(void* self, const void* playParam, void* outHandle);
+using FnKtglSoundPlay = int32_t(__fastcall*)(void* self, const void* playParam, uint32_t* outHandle);
 using FnQuake4        = void(__fastcall*)(void* self, int id, int type, float intensity);
 using FnQuake5        = void(__fastcall*)(void* self, int id, int type, float intensity, float p5);
 using FnQuakePreset   = void(__fastcall*)(void* self, int id, float intensity);
@@ -88,9 +92,10 @@ using FnUpdateVoid    = void(__fastcall*)(void* self, float dt);
 
 FnPlaySe2D    origPlaySe2D = nullptr;
 FnPlaySe3D    origPlaySe3D = nullptr;
-FnPlaySeEx    origPlaySeEx = nullptr;
-FnExSePlay    origExSePlay = nullptr;
-FnQuake4      origQuakeA = nullptr;
+FnPlaySeEx      origPlaySeEx = nullptr;
+FnExSePlay      origExSePlay = nullptr;
+FnKtglSoundPlay origKtglSoundPlay = nullptr;
+FnQuake4        origQuakeA = nullptr;
 FnQuake4      origQuakeB = nullptr;
 FnQuake5      origQuakeC = nullptr;
 FnQuakePreset origQuakePreset = nullptr;
@@ -140,12 +145,27 @@ static void EnsureReverseKtsrMap() {
             g_ktsrToSeId[ktsrId] = id;
         }
     }
-    g_revMapBuilt.store(true, std::memory_order_release);
+    if (g_ktsrToSeId.size() >= 100) {
+        g_revMapBuilt.store(true, std::memory_order_release);
+    }
 }
 
 static float sanitizeVol(float v) {
     if (!std::isfinite(v) || v <= 0.01f || v > 4.0f) return 1.0f;
     return std::clamp(v, 0.15f, 1.35f);
+}
+
+static float compensateSeMasterVol(float rawVol) {
+    if (!std::isfinite(rawVol) || rawVol <= 0.001f || rawVol > 8.0f) return 1.0f;
+    float vol = rawVol;
+    void* exSe = *reinterpret_cast<void**>(g_base + RVA_PTR_EX_SOUND_EFF);
+    if (exSe) {
+        float seMaster = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(exSe) + 0x848);
+        if (std::isfinite(seMaster) && seMaster >= 0.05f && seMaster <= 2.0f) {
+            vol = rawVol / seMaster;
+        }
+    }
+    return std::clamp(vol, 0.60f, 1.25f);
 }
 
 // ---- Detours ----
@@ -192,7 +212,8 @@ uint32_t __fastcall DetourPlaySeEx(const void* param, uint8_t flag) {
 }
 
 uint8_t __fastcall DetourExSoundEffectPlay(void* self, const void* playParam, void* outHandle) {
-    if (tls_highLevelSeDepth == 0 && playParam && g_eng) {
+    ++tls_highLevelSeDepth;
+    if (tls_highLevelSeDepth == 1 && playParam && g_eng) {
         if (!g_revMapBuilt.load(std::memory_order_acquire)) {
             EnsureReverseKtsrMap();
         }
@@ -200,12 +221,39 @@ uint8_t __fastcall DetourExSoundEffectPlay(void* self, const void* playParam, vo
             uint32_t ktsrId = *reinterpret_cast<const uint32_t*>(playParam);
             auto it = g_ktsrToSeId.find(ktsrId);
             if (it != g_ktsrToSeId.end()) {
-                float vol = sanitizeVol(*reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(playParam) + 0x14));
-                g_eng->OnSoundEvent(it->second, vol, 0.0f);
+                float rawVol = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(playParam) + 0x14);
+                if (std::isfinite(rawVol) && rawVol > 0.001f) {
+                    g_eng->OnSoundEvent(it->second, compensateSeMasterVol(rawVol), 0.0f);
+                }
             }
         }
     }
-    return origExSePlay(self, playParam, outHandle);
+    uint8_t ret = origExSePlay(self, playParam, outHandle);
+    --tls_highLevelSeDepth;
+    return ret;
+}
+
+// Low-level KTGL SoundDevice::Play catch-all (slot 109 / +0x368).
+// Captures CMotionSoundFootstepGenerator (all terrain footsteps + rain steps!), SwingGenerator & ShakeGenerator
+// which bypass EXSoundEffect entirely. Filtered strictly through Bank-0 SE reverse map (zero BGM/Voice leakage).
+int32_t __fastcall DetourKtglSoundPlay(void* self, const void* playParam, uint32_t* outHandle) {
+    if (tls_highLevelSeDepth == 0 && playParam && g_eng) {
+        if (!g_revMapBuilt.load(std::memory_order_acquire)) {
+            EnsureReverseKtsrMap();
+        }
+        if (g_revMapBuilt.load(std::memory_order_acquire)) {
+            const uint8_t* p = reinterpret_cast<const uint8_t*>(playParam);
+            uint32_t ktsrId = *reinterpret_cast<const uint32_t*>(p + 0x04);
+            auto it = g_ktsrToSeId.find(ktsrId);
+            if (it != g_ktsrToSeId.end()) {
+                float rawVol = *reinterpret_cast<const float*>(p + 0x10);
+                if (std::isfinite(rawVol) && rawVol > 0.001f) {
+                    g_eng->OnSoundEvent(it->second, compensateSeMasterVol(rawVol), 0.0f);
+                }
+            }
+        }
+    }
+    return origKtglSoundPlay(self, playParam, outHandle);
 }
 
 static void reportQuake(float rawIntensity, float dur = 0.28f) {
@@ -335,11 +383,20 @@ void InstallGameHooks(HapticsEngine& engine, std::atomic<bool>& shuttingDown) {
                              reinterpret_cast<void*>(&DetourPlaySeEx), reinterpret_cast<void**>(&origPlaySeEx)))
         ++hooksOk;
 
-    // 2. EXSoundEffect VTable slot 4 catch-all (MotionSound footsteps/swings/battle effects, zero BGM/Voice!)
+    // 2. EXSoundEffect VTable slot 4 + KTGL SoundDevice VTable slot 109 catch-all
+    //    (Captures CMotionSoundFootstepGenerator terrain footsteps, swings & motion sounds, strictly isolated from BGM/Voice!)
     if (g_vtExSoundEffectPlay.Install(g_base, VT_EX_SOUND_EFFECT, 4,
                                       reinterpret_cast<void*>(&DetourExSoundEffectPlay),
                                       reinterpret_cast<void**>(&origExSePlay)))
         ++hooksOk;
+
+    void** ktglSlot = reinterpret_cast<void**>(g_base + VT_KTGL_SOUND_DEVICE + 109 * sizeof(void*));
+    if (*ktglSlot == reinterpret_cast<void*>(g_base + RVA_KTGL_SOUND_PLAY)) {
+        if (g_vtKtglSoundPlay.Install(g_base, VT_KTGL_SOUND_DEVICE, 109,
+                                      reinterpret_cast<void*>(&DetourKtglSoundPlay),
+                                      reinterpret_cast<void**>(&origKtglSoundPlay)))
+            ++hooksOk;
+    }
 
     // 3. Camera Quake hooks
     if (g_hkQuakeA.Install(g_base + RVA_QUAKE_START_A, SIG_QUAKE_A, sizeof(SIG_QUAKE_A), 10,
@@ -385,6 +442,7 @@ void UninstallGameHooks() {
     g_vtFishingUpdate.Uninstall();
     g_vtMixUpdate.Uninstall();
     g_vtBattleUpdate.Uninstall();
+    g_vtKtglSoundPlay.Uninstall();
     g_vtExSoundEffectPlay.Uninstall();
 
     g_hkQuakePreset.Uninstall();

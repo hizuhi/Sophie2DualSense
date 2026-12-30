@@ -28,17 +28,17 @@ def classify(idx, name):
     if name.startswith("SE_FOT_"):
         if "ENEMY_" in name:
             if "_L_" in name or "_L" in name:
-                return ("CAT_FOOTSTEP", "HP_FOOT_STONE", 0.35)
+                return ("CAT_FOOTSTEP", "HP_FOOT_STONE", 0.55)
             return ("CAT_NONE", "HP_NONE", 0.0)
         if "_RELEASE" in name: return ("CAT_NONE", "HP_NONE", 0.0)
-        if "SLIDE_" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SLIDE", 0.45)
-        if "WATER" in name or "RAIN" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WATER", 0.48)
-        if "SNOW" in name or "ICE" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SNOW", 0.44)
-        if "GRASS" in name or "CARPET" in name: return ("CAT_FOOTSTEP", "HP_FOOT_GRASS", 0.30)
-        if "WOOD" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WOOD", 0.42)
-        if "SAND" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SAND", 0.36)
-        if "STEEL" in name: return ("CAT_FOOTSTEP", "HP_FOOT_METAL", 0.48)
-        return ("CAT_FOOTSTEP", "HP_FOOT_STONE", 0.38)
+        if "SLIDE_" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SLIDE", 0.72)
+        if "WATER" in name or "RAIN" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WATER", 0.75)
+        if "SNOW" in name or "ICE" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SNOW", 0.70)
+        if "GRASS" in name or "CARPET" in name: return ("CAT_FOOTSTEP", "HP_FOOT_GRASS", 0.56)
+        if "WOOD" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WOOD", 0.68)
+        if "SAND" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SAND", 0.62)
+        if "STEEL" in name: return ("CAT_FOOTSTEP", "HP_FOOT_METAL", 0.75)
+        return ("CAT_FOOTSTEP", "HP_FOOT_STONE", 0.64)
 
     if name.startswith("SE_HIT_"):
         if "CRYSTAL" in name or "WARP_PORTAL" in name: return ("CAT_GATHERING", "HP_GATHER_CRYSTAL", 0.88)

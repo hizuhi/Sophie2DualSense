@@ -101,14 +101,14 @@ float HapticsSynth::PresetDuration(HapticPreset p) {
         case HP_UI_CONFIRM: return 0.065f;
         case HP_UI_QUEST: return 0.340f;
 
-        case HP_FOOT_GRASS: return 0.038f;
-        case HP_FOOT_STONE: return 0.030f;
-        case HP_FOOT_WATER: return 0.070f;
-        case HP_FOOT_WOOD: return 0.044f;
-        case HP_FOOT_SNOW: return 0.052f;
-        case HP_FOOT_SAND: return 0.048f;
-        case HP_FOOT_METAL: return 0.050f;
-        case HP_FOOT_SLIDE: return 0.140f;
+        case HP_FOOT_GRASS: return 0.050f;
+        case HP_FOOT_STONE: return 0.042f;
+        case HP_FOOT_WATER: return 0.078f;
+        case HP_FOOT_WOOD: return 0.052f;
+        case HP_FOOT_SNOW: return 0.062f;
+        case HP_FOOT_SAND: return 0.056f;
+        case HP_FOOT_METAL: return 0.058f;
+        case HP_FOOT_SLIDE: return 0.145f;
 
         case HP_JUMP: return 0.085f;
         case HP_LAND: return 0.105f;
@@ -261,48 +261,48 @@ void HapticsSynth::RenderVoiceSample(Voice& v, float dt, float& sL, float& sR) {
             break;
         }
 
-        // ---- Terrain-Specific Footsteps (Refined, Crisp, Non-Fatiguing) ----
+        // ---- Terrain-Specific Footsteps (Refined, Crisp, Distinctly Tactile) ----
         case HP_FOOT_GRASS: {
-            float e = envAD(t, 0.004f, d, 2.2f);
-            mono = (stepOsc(v.phase1, 72.0f - 18.0f * u, dt) * 0.55f + filteredNoise(180.0f) * 0.65f) * e;
+            float e = envAD(t, 0.004f, d, 1.85f);
+            mono = (stepOsc(v.phase1, 78.0f - 22.0f * u, dt) * 0.78f + filteredNoise(210.0f) * 0.95f) * e;
             break;
         }
         case HP_FOOT_STONE: {
-            float e = envAD(t, 0.0015f, d, 2.6f);
-            mono = (stepOsc(v.phase1, 185.0f - 75.0f * u, dt) * 0.75f + stepOsc(v.phase2, 85.0f, dt) * 0.35f) * e;
+            float e = envAD(t, 0.0015f, d, 2.0f);
+            mono = (stepOsc(v.phase1, 195.0f - 85.0f * u, dt) * 0.95f + stepOsc(v.phase2, 92.0f, dt) * 0.55f) * e;
             break;
         }
         case HP_FOOT_WATER: {
-            float e1 = envAD(t, 0.003f, 0.032f, 2.0f);
-            float e2 = envAD(t - 0.020f, 0.006f, 0.050f, 1.6f);
-            mono = stepOsc(v.phase1, 95.0f, dt) * e1 * 0.55f + filteredNoise(280.0f) * e2 * 1.15f;
+            float e1 = envAD(t, 0.003f, 0.038f, 1.8f);
+            float e2 = envAD(t - 0.022f, 0.006f, 0.056f, 1.5f);
+            mono = stepOsc(v.phase1, 95.0f, dt) * e1 * 0.72f + filteredNoise(290.0f) * e2 * 1.35f;
             break;
         }
         case HP_FOOT_WOOD: {
-            float e = envAD(t, 0.002f, d, 2.1f);
-            mono = (stepOsc(v.phase1, 118.0f - 28.0f * u, dt) * 0.75f + stepOsc(v.phase2, 235.0f, dt) * 0.25f) * e;
+            float e = envAD(t, 0.002f, d, 1.85f);
+            mono = (stepOsc(v.phase1, 122.0f - 32.0f * u, dt) * 0.95f + stepOsc(v.phase2, 240.0f, dt) * 0.38f) * e;
             break;
         }
         case HP_FOOT_SNOW: {
-            float e = envAD(t, 0.005f, d, 1.8f);
+            float e = envAD(t, 0.005f, d, 1.65f);
             // Crunchy snow grain: high-mid filtered noise + soft low settle
-            float crunch = filteredNoise(310.0f) * (0.6f + 0.4f * std::sin(t * 260.0f));
-            mono = (stepOsc(v.phase1, 68.0f, dt) * 0.45f + crunch * 1.25f) * e;
+            float crunch = filteredNoise(320.0f) * (0.65f + 0.35f * std::sin(t * 260.0f));
+            mono = (stepOsc(v.phase1, 72.0f, dt) * 0.60f + crunch * 1.45f) * e;
             break;
         }
         case HP_FOOT_SAND: {
-            float e = envAD(t, 0.005f, d, 1.9f);
-            mono = (stepOsc(v.phase1, 62.0f, dt) * 0.45f + filteredNoise(220.0f) * 1.0f) * e;
+            float e = envAD(t, 0.005f, d, 1.75f);
+            mono = (stepOsc(v.phase1, 65.0f, dt) * 0.62f + filteredNoise(230.0f) * 1.25f) * e;
             break;
         }
         case HP_FOOT_METAL: {
-            float e = envAD(t, 0.0015f, d, 2.0f);
-            mono = (stepOsc(v.phase1, 165.0f, dt) * 0.65f + stepOsc(v.phase2, 312.0f, dt) * 0.40f) * e;
+            float e = envAD(t, 0.0015f, d, 1.85f);
+            mono = (stepOsc(v.phase1, 170.0f, dt) * 0.85f + stepOsc(v.phase2, 325.0f, dt) * 0.55f) * e;
             break;
         }
         case HP_FOOT_SLIDE: {
-            float e = envAD(t, 0.015f, d, 1.3f);
-            mono = (filteredNoise(200.0f) * 1.1f + stepOsc(v.phase1, 82.0f, dt) * 0.35f) * e;
+            float e = envAD(t, 0.015f, d, 1.25f);
+            mono = (filteredNoise(215.0f) * 1.25f + stepOsc(v.phase1, 82.0f, dt) * 0.48f) * e;
             break;
         }
 
