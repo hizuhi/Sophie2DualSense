@@ -55,12 +55,14 @@ std::string ConfigStore::ToJson() const {
     os << "  \"enableCameraQuake\": " << (cfg_.enableCameraQuake ? "true" : "false") << ",\n";
     os << "  \"enableAdaptiveTriggers\": " << (cfg_.enableAdaptiveTriggers ? "true" : "false") << ",\n";
     os << "  \"enableLightbar\": " << (cfg_.enableLightbar ? "true" : "false") << ",\n";
+    os << "  \"enableSpeaker\": " << (cfg_.enableSpeaker ? "true" : "false") << ",\n";
     os << "  \"enableWeatherAmbience\": " << (cfg_.enableWeatherAmbience ? "true" : "false") << ",\n";
     os << "  \"enableStereoFootsteps\": " << (cfg_.enableStereoFootsteps ? "true" : "false") << ",\n";
     os << "  \"debugLogEvents\": " << (cfg_.debugLogEvents ? "true" : "false") << ",\n";
     os << "  \"masterGain\": " << cfg_.masterGain << ",\n";
     os << "  \"triggerStrength\": " << cfg_.triggerStrength << ",\n";
     os << "  \"lightbarBrightness\": " << cfg_.lightbarBrightness << ",\n";
+    os << "  \"speakerVolume\": " << cfg_.speakerVolume << ",\n";
     os << "  \"cameraQuakeGain\": " << cfg_.cameraQuakeGain << ",\n";
     os << "  \"nativeRumbleGain\": " << cfg_.nativeRumbleGain << ",\n";
     os << "  \"triggerFieldSprint\": " << (cfg_.triggerFieldSprint ? "true" : "false") << ",\n";
@@ -152,6 +154,7 @@ bool ConfigStore::ApplyJsonPatch(const std::string& json) {
     extractBool(json, "enableCameraQuake", cfg_.enableCameraQuake);
     extractBool(json, "enableAdaptiveTriggers", cfg_.enableAdaptiveTriggers);
     extractBool(json, "enableLightbar", cfg_.enableLightbar);
+    extractBool(json, "enableSpeaker", cfg_.enableSpeaker);
     extractBool(json, "enableWeatherAmbience", cfg_.enableWeatherAmbience);
     extractBool(json, "enableStereoFootsteps", cfg_.enableStereoFootsteps);
     extractBool(json, "debugLogEvents", cfg_.debugLogEvents);
@@ -159,6 +162,7 @@ bool ConfigStore::ApplyJsonPatch(const std::string& json) {
     if (extractFloat(json, "masterGain", cfg_.masterGain)) cfg_.masterGain = clampf(cfg_.masterGain, 0.0f, 2.0f);
     if (extractFloat(json, "triggerStrength", cfg_.triggerStrength)) cfg_.triggerStrength = clampf(cfg_.triggerStrength, 0.0f, 1.0f);
     if (extractFloat(json, "lightbarBrightness", cfg_.lightbarBrightness)) cfg_.lightbarBrightness = clampf(cfg_.lightbarBrightness, 0.0f, 1.0f);
+    if (extractFloat(json, "speakerVolume", cfg_.speakerVolume)) cfg_.speakerVolume = clampf(cfg_.speakerVolume, 0.0f, 1.0f);
     if (extractFloat(json, "cameraQuakeGain", cfg_.cameraQuakeGain)) cfg_.cameraQuakeGain = clampf(cfg_.cameraQuakeGain, 0.0f, 2.0f);
     if (extractFloat(json, "nativeRumbleGain", cfg_.nativeRumbleGain)) cfg_.nativeRumbleGain = clampf(cfg_.nativeRumbleGain, 0.0f, 2.0f);
 

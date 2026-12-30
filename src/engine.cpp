@@ -70,6 +70,8 @@ void HapticsEngine::ApplyConfigNow() {
     Config cfg = config_.Get();
     synth_.SetPreferUsbHdAudio(cfg.preferUsbHdAudio);
     synth_.SetMasterGain(cfg.enabled ? cfg.masterGain : 0.0f);
+    synth_.SetSpeakerGain((cfg.enabled && cfg.enableSpeaker) ? cfg.speakerVolume : 0.0f);
+    hid_.SetSpeakerRouting(cfg.enabled && cfg.enableSpeaker, cfg.speakerVolume);
     hid_.SetTriggerScale(cfg.enableAdaptiveTriggers && cfg.enabled ? cfg.triggerStrength : 0.0f);
     UpdateContextOutputs(cfg);
 }
@@ -149,12 +151,19 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
     const SeEntry& def = kSeCatalog[seId];
     Config cfg = config_.Get();
 
-    // Auto-infer weather & mode side-effects from explicit SE_IDs (robust even before state hooks!)
-    if (seId == 1705) OnWeatherChanged(WeatherType::Sunny);         // SE_SYS_026_CHANGE_SUN
-    else if (seId == 1706) OnWeatherChanged(WeatherType::Cloudy);   // SE_SYS_027_CHANGE_CLOUD
-    else if (seId == 1707 || seId == 1160 || seId == 1161) OnWeatherChanged(WeatherType::Rain);
-    else if (seId == 1708 || seId == 1162) OnWeatherChanged(WeatherType::Thunder);
-    else if (seId == 1709) OnWeatherChanged(WeatherType::Snow);     // SE_SYS_030_CHANGE_SNOW
+    // Auto-infer weather & mode side-effects from explicit SE_IDs (works both on weather switch AND map load / fast-travel!)
+    if (seId == 1705 || seId == 1612 || seId == 1613 || seId == 1621 || seId == 1622 || seId == 1629)
+        OnWeatherChanged(WeatherType::Sunny);
+    else if (seId == 1706)
+        OnWeatherChanged(WeatherType::Cloudy);
+    else if (seId == 1707 || seId == 1160 || seId == 1161 || seId == 1374 ||
+             seId == 1638 || seId == 1639 || seId == 1642 || seId == 1643 || seId == 1646)
+        OnWeatherChanged(WeatherType::Rain);
+    else if (seId == 1708 || seId == 1162 || seId == 1616)
+        OnWeatherChanged(WeatherType::Thunder);
+    else if (seId == 1709 || seId == 1373 || seId == 1375 || (seId >= 1409 && seId <= 1420) ||
+             seId == 1640 || seId == 1641 || seId == 1644 || seId == 1645 || seId == 1647)
+        OnWeatherChanged(WeatherType::Snow);
     else if (seId == 1119) OnModeChanged(GameMode::Battle, "SE_BATTLE_START");
     else if (seId == 1498) OnModeChanged(GameMode::AlchemyMix, "SE_MIX_START");
 
@@ -211,20 +220,24 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
     }
 
     synth_.TriggerPreset(preset, finalGain, finalPan);
+    if (cfg.enableSpeaker && cfg.speakerVolume > 0.01f) {
+        synth_.TriggerSpeakerPreset(preset, std::clamp(baseGain * 1.05f, 0.35f, 1.15f));
+    }
 
     // Contextual Lightbar flashes & Dynamic Trigger kicks!
     if (cfg.enableLightbar) {
-        if (preset == HP_AURA_BREAK) hid_.FlashLightbar(255, 230, 120, 0.45f);
-        else if (preset == HP_HIT_CRITICAL) hid_.FlashLightbar(255, 190, 50, 0.28f);
-        else if (preset == HP_SUPPORT_GUARD || preset == HP_GUARD_BLOCK) hid_.FlashLightbar(70, 185, 255, 0.30f);
-        else if (preset == HP_DUAL_TRIGGER_CLIMAX) hid_.FlashLightbar(255, 110, 230, 0.65f);
-        else if (preset == HP_WEATHER_THUNDER || preset == HP_MAGIC_THUNDER) hid_.FlashLightbar(230, 220, 255, 0.22f);
-        else if (preset == HP_MAGIC_FIRE) hid_.FlashLightbar(255, 95, 25, 0.32f);
-        else if (preset == HP_MAGIC_ICE) hid_.FlashLightbar(110, 235, 255, 0.32f);
-        else if (preset == HP_MAGIC_HEAL) hid_.FlashLightbar(95, 255, 145, 0.40f);
-        else if (preset == HP_MIX_LINK || preset == HP_MIX_LVUP) hid_.FlashLightbar(255, 215, 95, 0.32f);
-        else if (preset == HP_MIX_GREAT_SUCCESS || preset == HP_MIX_COMPLETE) hid_.FlashLightbar(255, 240, 140, 0.60f);
-        else if (preset == HP_WEATHER_SWITCH) hid_.FlashLightbar(185, 230, 255, 0.50f);
+        if (seId == 1719) hid_.FlashLightbar(255, 65, 25, 0.35f); // SE_SYS_040_ENEMY_FOUND alert!
+        else if (preset == HP_AURA_BREAK) hid_.FlashLightbar(255, 235, 110, 0.50f);
+        else if (preset == HP_HIT_CRITICAL) hid_.FlashLightbar(255, 195, 40, 0.32f);
+        else if (preset == HP_SUPPORT_GUARD || preset == HP_GUARD_BLOCK) hid_.FlashLightbar(60, 185, 255, 0.32f);
+        else if (preset == HP_DUAL_TRIGGER_CLIMAX) hid_.FlashLightbar(255, 95, 235, 0.70f);
+        else if (preset == HP_WEATHER_THUNDER || preset == HP_MAGIC_THUNDER) hid_.FlashLightbar(220, 195, 255, 0.28f);
+        else if (preset == HP_MAGIC_FIRE) hid_.FlashLightbar(255, 85, 15, 0.36f);
+        else if (preset == HP_MAGIC_ICE) hid_.FlashLightbar(95, 235, 255, 0.36f);
+        else if (preset == HP_MAGIC_HEAL) hid_.FlashLightbar(80, 255, 135, 0.45f);
+        else if (preset == HP_MIX_LINK || preset == HP_MIX_LVUP) hid_.FlashLightbar(255, 215, 85, 0.35f);
+        else if (preset == HP_MIX_GREAT_SUCCESS || preset == HP_MIX_COMPLETE) hid_.FlashLightbar(255, 240, 120, 0.65f);
+        else if (preset == HP_WEATHER_SWITCH) hid_.FlashLightbar(175, 230, 255, 0.55f);
     }
 
     if (cfg.enableAdaptiveTriggers) {
@@ -255,6 +268,10 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
 
 void HapticsEngine::TestFirePreset(HapticPreset preset, float gain, float pan) {
     synth_.TriggerPreset(preset, gain, pan);
+    Config cfg = config_.Get();
+    if (cfg.enableSpeaker && cfg.speakerVolume > 0.01f) {
+        synth_.TriggerSpeakerPreset(preset, gain);
+    }
     LoggedEvent ev;
     ev.source = "TEST";
     ev.name = (preset < HP_COUNT) ? kPresetNames[preset] : "Unknown";
@@ -294,21 +311,21 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
         if (!cfg.lightbarDynamic) {
             hid_.SetTargetLightbar(cfg.customLightbarR, cfg.customLightbarG, cfg.customLightbarB, cfg.lightbarBrightness);
         } else {
-            uint8_t r = 90, g = 180, b = 255;
+            uint8_t r = 70, g = 175, b = 255;
             switch (m) {
-                case GameMode::Battle:     r = 235; g = 65;  b = 80;  break; // Battle Crimson
-                case GameMode::AlchemyMix: r = 255; g = 165; b = 45;  break; // Warm Alchemy Amber
-                case GameMode::Fishing:    r = 40;  g = 215; b = 195; break; // Lakeside Teal
-                case GameMode::Slingshot:  r = 120; g = 230; b = 90;  break; // Aiming Emerald
-                case GameMode::WeatherOp:  r = 190; g = 150; b = 255; break; // Dreamscape Crystal
-                case GameMode::Title:      r = 110; g = 190; b = 255; break; // Sophie Sky Blue
+                case GameMode::Battle:     r = 255; g = 35;  b = 50;  break; // Vivid Battle Crimson
+                case GameMode::AlchemyMix: r = 255; g = 145; b = 20;  break; // Warm Alchemy Amber
+                case GameMode::Fishing:    r = 25;  g = 225; b = 185; break; // Lakeside Teal
+                case GameMode::Slingshot:  r = 70;  g = 240; b = 60;  break; // Aiming Emerald
+                case GameMode::WeatherOp:  r = 185; g = 120; b = 255; break; // Dreamscape Crystal
+                case GameMode::Title:      r = 90;  g = 185; b = 255; break; // Sophie Sky Blue
                 default:
                     switch (w) {
-                        case WeatherType::Sunny:   r = 255; g = 200; b = 80;  break; // Warm Sunlight
-                        case WeatherType::Cloudy:  r = 150; g = 175; b = 225; break; // Soft Periwinkle
-                        case WeatherType::Rain:    r = 45;  g = 135; b = 255; break; // Rain Azure
-                        case WeatherType::Thunder: r = 155; g = 75;  b = 255; break; // Thunder Violet
-                        case WeatherType::Snow:    r = 145; g = 235; b = 255; break; // Snow Frost Cyan
+                        case WeatherType::Sunny:   r = 255; g = 195; b = 55;  break; // Warm Sunlight Gold
+                        case WeatherType::Cloudy:  r = 135; g = 170; b = 235; break; // Soft Periwinkle
+                        case WeatherType::Rain:    r = 30;  g = 120; b = 255; break; // Vivid Rain Azure
+                        case WeatherType::Thunder: r = 165; g = 55;  b = 255; break; // Electric Thunder Violet
+                        case WeatherType::Snow:    r = 90;  g = 235; b = 255; break; // Snow Frost Cyan
                     }
                     break;
             }

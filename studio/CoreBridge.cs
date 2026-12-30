@@ -43,6 +43,8 @@ public sealed class StudioTelemetry
     public byte LightG { get; set; }
     public byte LightB { get; set; }
     public float TrigScale { get; set; } = 0.8f;
+    public bool SpkEnabled { get; set; } = true;
+    public float SpkVolume { get; set; } = 0.65f;
     public int[] LTrig { get; set; } = new int[5];
     public int[] RTrig { get; set; } = new int[5];
     public ulong TotalEvents { get; set; }
@@ -100,7 +102,8 @@ public sealed class CoreBridge : IDisposable
     private static extern void s2ds_hid_relay_update(int hdAudio, float trigScale,
         int lm, int l0, int l1, int l2, int l3,
         int rm, int r0, int r1, int r2, int r3,
-        int r, int g, int b, float envLow, float envHigh);
+        int r, int g, int b, float envLow, float envHigh,
+        int spkEn, float spkVol);
     [DllImport("Sophie2DualSenseCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int s2ds_hid_relay_get_conn(out int isEdge);
 
@@ -210,7 +213,8 @@ public sealed class CoreBridge : IDisposable
                                     st.HdAudio ? 1 : 0, st.TrigScale,
                                     st.LTrig[0], st.LTrig[1], st.LTrig[2], st.LTrig[3], st.LTrig[4],
                                     st.RTrig[0], st.RTrig[1], st.RTrig[2], st.RTrig[3], st.RTrig[4],
-                                    st.LightR, st.LightG, st.LightB, st.EnvLow, st.EnvHigh);
+                                    st.LightR, st.LightG, st.LightB, st.EnvLow, st.EnvHigh,
+                                    st.SpkEnabled ? 1 : 0, st.SpkVolume);
                                 int relayConn = s2ds_hid_relay_get_conn(out int edge);
                                 if (relayConn != 0)
                                 {
@@ -284,6 +288,8 @@ public sealed class CoreBridge : IDisposable
             st.LightG = (byte)Math.Clamp(root["lightG"]?.GetValue<int>() ?? 0, 0, 255);
             st.LightB = (byte)Math.Clamp(root["lightB"]?.GetValue<int>() ?? 0, 0, 255);
             st.TrigScale = root["trigScale"]?.GetValue<float>() ?? 0.8f;
+            st.SpkEnabled = root["spkEn"]?.GetValue<bool>() ?? true;
+            st.SpkVolume = root["spkVol"]?.GetValue<float>() ?? 0.65f;
             st.TotalEvents = root["totalEvents"]?.GetValue<ulong>() ?? 0;
 
             if (root["lTrig"] is JsonArray lt && lt.Count >= 5)
@@ -363,6 +369,15 @@ public sealed class CoreBridge : IDisposable
         {
             if (IsGameConnected) SendPipeCommand($"{{\"cmd\":\"test_trigger\",\"leftMode\":{lm},\"l0\":{l0},\"l1\":{l1},\"l2\":{l2},\"l3\":{l3},\"rightMode\":{rm},\"r0\":{r0},\"r1\":{r1},\"r2\":{r2},\"r3\":{r3},\"duration\":{dur:F2}}}");
             else if (_offlineStarted) try { s2ds_test_trigger(lm, l0, l1, l2, l3, rm, r0, r1, r2, r3, dur); } catch { }
+        }
+    }
+
+    public void TestLightbar(byte r, byte g, byte b, float dur = 1.5f)
+    {
+        lock (_lock)
+        {
+            if (IsGameConnected) SendPipeCommand($"{{\"cmd\":\"test_lightbar\",\"r\":{r},\"g\":{g},\"b\":{b},\"duration\":{dur:F2}}}");
+            else if (_offlineStarted) try { s2ds_test_lightbar(r, g, b, dur); } catch { }
         }
     }
 

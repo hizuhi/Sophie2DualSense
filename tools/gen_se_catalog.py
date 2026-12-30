@@ -176,15 +176,20 @@ def classify(idx, name):
         if any(k in name for k in ("CHANGE_SUN", "CHANGE_CLOUD", "CHANGE_RAIN", "CHANGE_THUNDER", "CHANGE_SNOW", "WEATHER_CHANGE")):
             return ("CAT_WEATHER", "HP_WEATHER_SWITCH", 0.82)
         if "ENCOUNT" in name or "CUT_IN" in name: return ("CAT_COMBAT_SKILL", "HP_BATTLE_START", 0.85)
+        if "ENEMY_FOUND" in name: return ("CAT_COMBAT_SKILL", "HP_UI_CONFIRM", 0.72)
         if "LARGE_GATHER" in name: return ("CAT_GATHERING", "HP_GATHER_TREASURE", 0.86)
         if "GATHER0" in name: return ("CAT_GATHERING", "HP_GATHER_SOFT", 0.62)
+        if "TENT_OPEN" in name: return ("CAT_GATHERING", "HP_GATHER_WOOD", 0.58)
+        if "VALVE" in name: return ("CAT_GATHERING", "HP_GATHER_ROCK", 0.68)
+        if "GONDOLA" in name: return ("CAT_EVENT", "HP_LAND", 0.65)
+        if "DUPLICATE_START" in name: return ("CAT_ALCHEMY", "HP_MIX_LINK", 0.72)
         if "FISH_WAVES" in name: return ("CAT_GATHERING", "HP_FISHING_BITE", 0.72)
         if "SLIDE_LOOP" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SLIDE", 0.42)
         if "RECIPE_COMPLETE" in name or "QUEST_COMPLETE" in name or "QUEST_ACHIEVE" in name or "SKILL_GET" in name:
             return ("CAT_UI", "HP_UI_QUEST", 0.82)
-        if "RECIPE_IDEA" in name or "NEW_ITEM" in name or "STELA_OPEN" in name or "DUPLICATE_END" in name:
-            return ("CAT_UI", "HP_UI_CONFIRM", 0.72)
-        if "DISABLE" in name or "BUZZER" in name: return ("CAT_UI", "HP_UI_CANCEL", 0.52)
+        if any(k in name for k in ("RECIPE_IDEA", "NEW_ITEM", "STELA_OPEN", "DUPLICATE_END", "QUEST_ORDER", "RESEARCH_QUEST", "QUEST_UPDATE", "SUPPLY")):
+            return ("CAT_UI", "HP_UI_CONFIRM", 0.65)
+        if "DISABLE" in name or "BUZZER" in name or "QUEST_DISCARD" in name: return ("CAT_UI", "HP_UI_CANCEL", 0.50)
         if "CANCEL" in name: return ("CAT_UI", "HP_UI_CANCEL", 0.34)
         if any(k in name for k in ("CLICK", "CURSOR", "PAGE", "TAB", "WINDOW", "SUBMENU", "CHECK", "LOCK", "SHOPPING")):
             return ("CAT_UI", "HP_UI_CLICK", 0.30)
@@ -195,8 +200,22 @@ def classify(idx, name):
     if name.startswith("SE_EV2_"):
         if "EARTHQUAKE" in name or "ROARTING" in name: return ("CAT_EVENT", "HP_EARTHQUAKE", 0.95)
         if "EXPLOSION" in name: return ("CAT_EVENT", "HP_EXPLOSION_BIG", 0.95)
-        if "SWORD" in name or "SLASH" in name or "FIRE" in name or "FLAME" in name or "DORAGON" in name or "MONSTER" in name or "BATTLE" in name:
-            return ("CAT_EVENT", "HP_HIT_HEAVY", 0.80)
+        if "TWILIGHT_PRISM" in name: return ("CAT_EVENT", "HP_DUAL_TRIGGER_CLIMAX", 0.95)
+        if "GLASS_RAIN" in name: return ("CAT_EVENT", "HP_AURA_BREAK", 0.85)
+        if "BLACK_WAVE" in name or "PUNI_ROCKET" in name: return ("CAT_EVENT", "HP_EXPLOSION_MED", 0.85)
+        if "FLASH_BIG" in name: return ("CAT_EVENT", "HP_DUAL_TRIGGER_CHARGE", 0.90)
+        if "FLASH" in name: return ("CAT_EVENT", "HP_DUAL_TRIGGER_CHARGE", 0.72)
+        if "AURA2" in name or "POWER" in name: return ("CAT_EVENT", "HP_AURA_DEPLOY", 0.78)
+        if "DIFFERENT_SPACE" in name: return ("CAT_EVENT", "HP_WEATHER_SWITCH", 0.82)
+        if "SUCTION" in name: return ("CAT_EVENT", "HP_MAGIC_WIND", 0.75)
+        if "CORE" in name: return ("CAT_EVENT", "HP_MAGIC_HEAL", 0.72)
+        if "BREAK_STONE" in name: return ("CAT_EVENT", "HP_GATHER_ROCK", 0.88)
+        if "GIMMICK" in name: return ("CAT_EVENT", "HP_MIX_LINK", 0.70)
+        if "BOIL" in name: return ("CAT_EVENT", "HP_MIX_POT_STIR", 0.60)
+        if "KNOCK" in name: return ("CAT_EVENT", "HP_FOOT_WOOD", 0.65)
+        if "CLOSE_STRONG" in name: return ("CAT_EVENT", "HP_LAND", 0.78)
+        if any(k in name for k in ("SWORD", "SLASH", "FIRE", "FLAME", "DORAGON", "MONSTER", "BATTLE", "GOLEM_FIST", "SHOCK")):
+            return ("CAT_EVENT", "HP_HIT_HEAVY", 0.85)
         if "DOOR" in name or "CANE" in name or "HOLE" in name:
             return ("CAT_EVENT", "HP_HIT_MEDIUM", 0.65)
         return ("CAT_NONE", "HP_NONE", 0.0)

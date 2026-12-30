@@ -134,6 +134,8 @@ std::string IpcServer::BuildPollJson(uint64_t afterSeq, bool includeConfig) {
     Config curCfg = engine_.GetConfigStore().Get();
     os << ",\"trigScale\":" << (curCfg.enabled && curCfg.enableAdaptiveTriggers ? curCfg.triggerStrength : 0.0f);
     os << ",\"lightBright\":" << (curCfg.enabled && curCfg.enableLightbar ? curCfg.lightbarBrightness : 0.0f);
+    os << ",\"spkEn\":" << ((curCfg.enabled && curCfg.enableSpeaker) ? "true" : "false");
+    os << ",\"spkVol\":" << curCfg.speakerVolume;
     os << ",\"totalEvents\":" << t.totalEventsCaptured;
 
     os << ",\"events\":[";

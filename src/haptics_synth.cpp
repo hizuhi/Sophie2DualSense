@@ -66,6 +66,10 @@ void HapticsSynth::SetMasterGain(float gain) {
     masterGain_.store(std::clamp(gain, 0.0f, 2.0f));
 }
 
+void HapticsSynth::SetSpeakerGain(float gain) {
+    speakerGain_.store(std::clamp(gain, 0.0f, 1.5f));
+}
+
 void HapticsSynth::SetRainAmbience(float intensity) {
     rainIntensity_.store(std::clamp(intensity, 0.0f, 1.0f));
 }
@@ -209,6 +213,258 @@ void HapticsSynth::TriggerPreset(HapticPreset preset, float gain, float pan) {
     v.lpState = 0.0f;
     v.hpState = 0.0f;
     v.rng = 0x9E3779B9u ^ (++voiceCounter_ * 2654435761u);
+}
+
+float HapticsSynth::SpeakerPresetDuration(HapticPreset p) {
+    switch (p) {
+        case HP_UI_CONFIRM: return 0.095f;
+        case HP_UI_QUEST: return 0.300f;
+        case HP_GATHER_CRYSTAL: return 0.220f;
+        case HP_GATHER_TREASURE: return 0.360f;
+        case HP_SLINGSHOT_PULL: return 0.100f;
+        case HP_SLINGSHOT_FIRE: return 0.105f;
+        case HP_FISHING_CAST: return 0.130f;
+        case HP_FISHING_BITE: return 0.185f;
+        case HP_MIX_PUT: return 0.075f;
+        case HP_MIX_ROTATE: return 0.028f;
+        case HP_MIX_LINK: return 0.200f;
+        case HP_MIX_LVUP: return 0.260f;
+        case HP_MIX_COOP: return 0.320f;
+        case HP_MIX_COMPLETE: return 0.440f;
+        case HP_MIX_GREAT_SUCCESS: return 0.580f;
+        case HP_HIT_CRITICAL: return 0.145f;
+        case HP_GUARD_BLOCK: return 0.155f;
+        case HP_SUPPORT_GUARD: return 0.185f;
+        case HP_MAGIC_ICE: return 0.240f;
+        case HP_MAGIC_THUNDER: return 0.210f;
+        case HP_MAGIC_HEAL: return 0.340f;
+        case HP_AURA_BREAK: return 0.350f;
+        case HP_TWIN_ACTION: return 0.300f;
+        case HP_DUAL_TRIGGER_CLIMAX: return 0.450f;
+        case HP_HIGH_FIVE: return 0.120f;
+        case HP_WEATHER_SWITCH: return 0.460f;
+        case HP_LEVEL_UP: return 0.480f;
+        default: return 0.0f; // Footsteps, generic swings, low rumbles stay silent on onboard speaker!
+    }
+}
+
+void HapticsSynth::TriggerSpeakerPreset(HapticPreset preset, float gain) {
+    float dur = SpeakerPresetDuration(preset);
+    if (dur <= 0.0f || gain <= 0.01f || speakerGain_.load() <= 0.01f) return;
+    std::lock_guard<std::mutex> lk(voiceMtx_);
+
+    int slot = -1;
+    float maxProg = -1.0f;
+    int oldest = 0;
+    for (int i = 0; i < MAX_SPK_VOICES; ++i) {
+        if (!spkVoices_[i].active) { slot = i; break; }
+        float pr = spkVoices_[i].elapsed / std::max(0.01f, spkVoices_[i].duration);
+        if (pr > maxProg) { maxProg = pr; oldest = i; }
+    }
+    if (slot < 0) slot = oldest;
+
+    Voice& v = spkVoices_[slot];
+    v.active = true;
+    v.preset = preset;
+    v.gain = std::clamp(gain, 0.0f, 1.3f);
+    v.pan = 0.0f;
+    v.elapsed = 0.0f;
+    v.duration = dur;
+    v.phase1 = 0.0f;
+    v.phase2 = 0.0f;
+    v.lpState = 0.0f;
+    v.hpState = 0.0f;
+    v.rng = 0x517CC1B7u ^ (++voiceCounter_ * 2246822519u);
+}
+
+float HapticsSynth::RenderSpeakerSample(Voice& v, float dt) {
+    float t = v.elapsed;
+    float d = v.duration;
+    float u = std::clamp(t / std::max(1e-5f, d), 0.0f, 1.0f);
+    float s = 0.0f;
+
+    auto osc = [](float& ph, float hz, float dt_) {
+        ph += kTwoPi * hz * dt_;
+        if (ph > kTwoPi) ph -= kTwoPi;
+        return std::sin(ph);
+    };
+    auto chime = [](float t_, float hz) {
+        return std::sin(kTwoPi * hz * t_) * 0.72f + std::sin(kTwoPi * hz * 2.0f * t_) * 0.22f;
+    };
+    auto bpNoise = [&](float loHz, float hiHz) {
+        float n = fastRand(v.rng);
+        float aHi = std::clamp(kTwoPi * hiHz * dt, 0.01f, 0.9f);
+        float aLo = std::clamp(kTwoPi * loHz * dt, 0.005f, 0.5f);
+        v.lpState += aHi * (n - v.lpState);
+        v.hpState += aLo * (v.lpState - v.hpState);
+        return v.lpState - v.hpState;
+    };
+
+    switch (v.preset) {
+        case HP_UI_CONFIRM: {
+            float e1 = envAD(t, 0.002f, 0.042f, 2.2f);
+            float e2 = envAD(t - 0.032f, 0.002f, 0.060f, 2.0f);
+            s = chime(t, 1397.0f) * e1 * 0.35f + chime(t, 1760.0f) * e2 * 0.42f;
+            break;
+        }
+        case HP_UI_QUEST: {
+            float e1 = envAD(t, 0.003f, 0.11f, 2.0f);
+            float e2 = envAD(t - 0.070f, 0.003f, 0.12f, 2.0f);
+            float e3 = envAD(t - 0.140f, 0.004f, 0.16f, 1.8f);
+            s = chime(t, 1046.5f) * e1 * 0.38f + chime(t, 1318.5f) * e2 * 0.42f + chime(t, 1568.0f) * e3 * 0.50f;
+            break;
+        }
+        case HP_MIX_PUT: {
+            // Crisp alchemy glass panel clink
+            float e = envAD(t, 0.0015f, d, 2.6f);
+            s = (osc(v.phase1, 1380.0f - 280.0f * u, dt) * 0.50f + osc(v.phase2, 2760.0f, dt) * 0.25f) * e * 0.65f;
+            break;
+        }
+        case HP_MIX_ROTATE: {
+            float e = envAD(t, 0.001f, d, 2.8f);
+            s = osc(v.phase1, 1850.0f, dt) * e * 0.32f;
+            break;
+        }
+        case HP_MIX_LINK: {
+            float e1 = envAD(t, 0.003f, 0.10f, 2.0f);
+            float e2 = envAD(t - 0.065f, 0.003f, 0.135f, 1.8f);
+            s = chime(t, 1174.7f) * e1 * 0.42f + chime(t, 1760.0f) * e2 * 0.52f;
+            break;
+        }
+        case HP_MIX_LVUP: {
+            float e1 = envAD(t, 0.003f, 0.11f, 2.0f);
+            float e2 = envAD(t - 0.075f, 0.003f, 0.18f, 1.8f);
+            s = chime(t, 1318.5f) * e1 * 0.42f + (chime(t, 1760.0f) + chime(t, 2349.3f) * 0.5f) * e2 * 0.42f;
+            break;
+        }
+        case HP_MIX_COOP: {
+            float e = envAD(t, 0.012f, d, 1.7f);
+            s = (chime(t, 880.0f) * 0.32f + chime(t, 1318.5f) * 0.35f + chime(t, 1760.0f) * 0.38f) * e;
+            break;
+        }
+        case HP_MIX_COMPLETE: {
+            float e1 = envAD(t, 0.004f, 0.14f, 1.9f);
+            float e2 = envAD(t - 0.085f, 0.004f, 0.16f, 1.9f);
+            float e3 = envAD(t - 0.175f, 0.005f, 0.26f, 1.6f);
+            s = chime(t, 1046.5f) * e1 * 0.38f + chime(t, 1318.5f) * e2 * 0.42f + chime(t, 1568.0f) * e3 * 0.52f;
+            break;
+        }
+        case HP_MIX_GREAT_SUCCESS: {
+            float e1 = envAD(t, 0.004f, 0.13f, 1.9f);
+            float e2 = envAD(t - 0.080f, 0.004f, 0.15f, 1.9f);
+            float e3 = envAD(t - 0.160f, 0.004f, 0.18f, 1.8f);
+            float e4 = envAD(t - 0.245f, 0.006f, 0.33f, 1.5f);
+            s = chime(t, 1046.5f) * e1 * 0.35f
+              + chime(t, 1318.5f) * e2 * 0.38f
+              + chime(t, 1568.0f) * e3 * 0.42f
+              + (chime(t, 2093.0f) * 0.48f + chime(t, 2637.0f) * 0.24f) * e4;
+            break;
+        }
+        case HP_GATHER_CRYSTAL: {
+            float e = envAD(t, 0.002f, d, 2.0f);
+            s = (osc(v.phase1, 1975.5f, dt) * 0.48f + osc(v.phase2, 2960.0f, dt) * 0.34f) * e * 0.72f;
+            break;
+        }
+        case HP_GATHER_TREASURE: {
+            float e1 = envAD(t, 0.003f, 0.10f, 2.0f);
+            float e2 = envAD(t - 0.070f, 0.003f, 0.11f, 2.0f);
+            float e3 = envAD(t - 0.145f, 0.004f, 0.21f, 1.7f);
+            s = chime(t, 880.0f) * e1 * 0.38f + chime(t, 1108.7f) * e2 * 0.42f + chime(t, 1318.5f) * e3 * 0.50f;
+            break;
+        }
+        case HP_SLINGSHOT_PULL: {
+            float e = envAD(t, 0.008f, d, 1.6f);
+            s = (osc(v.phase1, 520.0f + 340.0f * u, dt) * 0.28f + bpNoise(800.0f, 2400.0f) * 0.40f) * e;
+            break;
+        }
+        case HP_SLINGSHOT_FIRE: {
+            float e = envAD(t, 0.002f, d, 2.2f);
+            s = (osc(v.phase1, 1050.0f - 620.0f * u, dt) * 0.45f + bpNoise(1100.0f, 3600.0f) * 0.55f) * e;
+            break;
+        }
+        case HP_FISHING_CAST: {
+            float e = envAD(t, 0.008f, d, 1.7f);
+            s = (osc(v.phase1, 1550.0f - 900.0f * u, dt) * 0.25f + bpNoise(900.0f, 3200.0f) * 0.45f) * e;
+            break;
+        }
+        case HP_FISHING_BITE: {
+            float e1 = envAD(t, 0.002f, 0.075f, 2.2f);
+            float e2 = envAD(t - 0.065f, 0.002f, 0.115f, 2.0f);
+            s = (chime(t, 1480.0f) * e1 + chime(t, 2217.5f) * e2) * 0.48f;
+            break;
+        }
+        case HP_HIT_CRITICAL: {
+            float e = envAD(t, 0.0015f, d, 2.3f);
+            s = (osc(v.phase1, 2150.0f - 850.0f * u, dt) * 0.48f + osc(v.phase2, 3180.0f, dt) * 0.26f + bpNoise(1400.0f, 4200.0f) * 0.35f) * e;
+            break;
+        }
+        case HP_GUARD_BLOCK:
+        case HP_SUPPORT_GUARD: {
+            float e = envAD(t, 0.0015f, d, 2.2f);
+            // Metallic shield clang (inharmonic overtones)
+            s = (osc(v.phase1, 690.0f, dt) * 0.45f + osc(v.phase2, 1495.0f, dt) * 0.40f + bpNoise(1200.0f, 3800.0f) * 0.28f) * e;
+            break;
+        }
+        case HP_AURA_BREAK: {
+            // Unmistakable high-frequency crystalline shatter burst
+            float e1 = envAD(t, 0.001f, 0.075f, 2.4f);
+            float e2 = envAD(t - 0.025f, 0.006f, d - 0.025f, 1.7f);
+            float sparkle = std::sin(kTwoPi * 2489.0f * t) * 0.35f + std::sin(kTwoPi * 3520.0f * t) * 0.28f;
+            s = (bpNoise(1800.0f, 4800.0f) * 0.85f * e1) + (sparkle + bpNoise(2200.0f, 4800.0f) * 0.55f) * e2 * 0.65f;
+            break;
+        }
+        case HP_MAGIC_ICE: {
+            float e = envAD(t, 0.005f, d, 1.8f);
+            s = (chime(t, 2217.5f) * 0.35f + chime(t, 3136.0f) * 0.28f + bpNoise(2000.0f, 4500.0f) * 0.25f) * e;
+            break;
+        }
+        case HP_MAGIC_THUNDER: {
+            float e = envAD(t, 0.002f, d, 2.0f);
+            float gate = (std::sin(t * 140.0f) > -0.2f) ? 1.0f : 0.25f;
+            s = bpNoise(1500.0f, 4600.0f) * gate * e * 0.72f;
+            break;
+        }
+        case HP_MAGIC_HEAL: {
+            float e1 = envAD(t, 0.010f, 0.14f, 1.8f);
+            float e2 = envAD(t - 0.090f, 0.010f, 0.15f, 1.8f);
+            float e3 = envAD(t - 0.180f, 0.010f, 0.16f, 1.7f);
+            s = chime(t, 880.0f) * e1 * 0.32f + chime(t, 1174.7f) * e2 * 0.36f + chime(t, 1568.0f) * e3 * 0.42f;
+            break;
+        }
+        case HP_TWIN_ACTION:
+        case HP_DUAL_TRIGGER_CLIMAX: {
+            float e1 = envAD(t, 0.006f, 0.18f, 1.8f);
+            float e2 = envAD(t - 0.110f, 0.008f, d - 0.110f, 1.6f);
+            s = chime(t, 1046.5f) * e1 * 0.40f + (chime(t, 1568.0f) * 0.42f + chime(t, 2093.0f) * 0.32f) * e2;
+            break;
+        }
+        case HP_HIGH_FIVE: {
+            float e = envAD(t, 0.001f, d, 2.5f);
+            s = (bpNoise(900.0f, 3400.0f) * 0.80f + osc(v.phase1, 920.0f, dt) * 0.35f) * e;
+            break;
+        }
+        case HP_WEATHER_SWITCH: {
+            // Ethereal dreamscape crystal wind-chime
+            float e1 = envAD(t, 0.018f, 0.22f, 1.6f);
+            float e2 = envAD(t - 0.120f, 0.018f, 0.24f, 1.6f);
+            float e3 = envAD(t - 0.230f, 0.018f, 0.23f, 1.6f);
+            s = chime(t, 1318.5f) * e1 * 0.34f + chime(t, 1760.0f) * e2 * 0.38f + chime(t, 2637.0f) * e3 * 0.32f;
+            break;
+        }
+        case HP_LEVEL_UP: {
+            float e1 = envAD(t, 0.004f, 0.13f, 1.9f);
+            float e2 = envAD(t - 0.100f, 0.004f, 0.15f, 1.9f);
+            float e3 = envAD(t - 0.210f, 0.005f, 0.27f, 1.6f);
+            s = chime(t, 987.8f) * e1 * 0.38f + chime(t, 1318.5f) * e2 * 0.42f + chime(t, 1568.0f) * e3 * 0.50f;
+            break;
+        }
+        default:
+            break;
+    }
+
+    v.elapsed += dt;
+    if (v.elapsed >= v.duration) v.active = false;
+    return s * v.gain;
 }
 
 void HapticsSynth::RenderVoiceSample(Voice& v, float dt, float& sL, float& sR) {
@@ -699,9 +955,10 @@ void HapticsSynth::RenderVoiceSample(Voice& v, float dt, float& sL, float& sR) {
     }
 }
 
-void HapticsSynth::RenderBlock(float* outL, float* outR, int frames) {
+void HapticsSynth::RenderBlock(float* outSpk, float* outL, float* outR, int frames) {
     constexpr float dt = 1.0f / SAMPLE_RATE;
     const float master = masterGain_.load();
+    const float spkMaster = speakerGain_.load();
     const float rain = rainIntensity_.load();
     const float natL = nativeL_.load();
     const float natR = nativeR_.load();
@@ -743,6 +1000,7 @@ void HapticsSynth::RenderBlock(float* outL, float* outR, int frames) {
     for (int f = 0; f < frames; ++f) {
         float accL = 0.0f;
         float accR = 0.0f;
+        float accSpk = 0.0f;
 
         for (int i = 0; i < MAX_VOICES; ++i) {
             if (!voices_[i].active) continue;
@@ -750,6 +1008,13 @@ void HapticsSynth::RenderBlock(float* outL, float* outR, int frames) {
             RenderVoiceSample(voices_[i], dt, vL, vR);
             accL += vL;
             accR += vR;
+        }
+
+        if (spkMaster > 0.01f) {
+            for (int i = 0; i < MAX_SPK_VOICES; ++i) {
+                if (!spkVoices_[i].active) continue;
+                accSpk += RenderSpeakerSample(spkVoices_[i], dt);
+            }
         }
 
         // Camera quake sub-bass bed
@@ -778,7 +1043,9 @@ void HapticsSynth::RenderBlock(float* outL, float* outR, int frames) {
 
         float finL = softClip(accL * master);
         float finR = softClip(accR * master);
+        float finSpk = std::tanh(accSpk * spkMaster * 0.85f);
 
+        if (outSpk) outSpk[f] = finSpk;
         outL[f] = finL;
         outR[f] = finR;
 
@@ -871,6 +1138,7 @@ void HapticsSynth::AudioLoop() {
     DWORD taskIdx = 0;
     HANDLE hMmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIdx);
 
+    std::vector<float> tmpSpk(2048);
     std::vector<float> tmpL(2048);
     std::vector<float> tmpR(2048);
     auto lastProbe = std::chrono::steady_clock::now() - std::chrono::seconds(5);
@@ -883,7 +1151,7 @@ void HapticsSynth::AudioLoop() {
                 endpointName_ = L"HID Mode (USB Audio Disabled)";
             }
             // Keep silent synthesis ticking at ~60Hz for BT/HID rumble envelopes & live meters!
-            RenderBlock(tmpL.data(), tmpR.data(), 800);
+            RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), 800);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
@@ -891,7 +1159,7 @@ void HapticsSynth::AudioLoop() {
         auto now = std::chrono::steady_clock::now();
         if (now - lastProbe < std::chrono::milliseconds(1500)) {
             hdAudioActive_.store(false);
-            RenderBlock(tmpL.data(), tmpR.data(), 800);
+            RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), 800);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
@@ -905,7 +1173,7 @@ void HapticsSynth::AudioLoop() {
                 std::lock_guard<std::mutex> lk(epMtx_);
                 endpointName_.clear();
             }
-            RenderBlock(tmpL.data(), tmpR.data(), 800);
+            RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), 800);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
@@ -961,10 +1229,11 @@ void HapticsSynth::AudioLoop() {
                                 if (avail == 0) continue;
 
                                 if (avail > tmpL.size()) {
+                                    tmpSpk.resize(avail);
                                     tmpL.resize(avail);
                                     tmpR.resize(avail);
                                 }
-                                RenderBlock(tmpL.data(), tmpR.data(), int(avail));
+                                RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), int(avail));
 
                                 BYTE* dst = nullptr;
                                 if (FAILED(render->GetBuffer(avail, &dst))) break;
@@ -974,7 +1243,9 @@ void HapticsSynth::AudioLoop() {
                                     for (UINT32 i = 0; i < avail; ++i) {
                                         float* frame = fdst + i * nCh;
                                         for (int c = 0; c < nCh; ++c) frame[c] = 0.0f;
-                                        // Channels 0,1 = Speaker (kept 0.0f); Channels 2,3 = DualSense Left & Right VCA!
+                                        // Channels 0,1 = DualSense Onboard Speaker; Channels 2,3 = Left & Right HD Haptics VCA!
+                                        frame[0] = tmpSpk[i];
+                                        frame[1] = tmpSpk[i];
                                         frame[2] = tmpL[i];
                                         frame[3] = tmpR[i];
                                     }
@@ -983,6 +1254,9 @@ void HapticsSynth::AudioLoop() {
                                     for (UINT32 i = 0; i < avail; ++i) {
                                         int16_t* frame = idst + i * nCh;
                                         for (int c = 0; c < nCh; ++c) frame[c] = 0;
+                                        int16_t spk16 = int16_t(std::clamp(tmpSpk[i], -1.0f, 1.0f) * 32767.0f);
+                                        frame[0] = spk16;
+                                        frame[1] = spk16;
                                         frame[2] = int16_t(std::clamp(tmpL[i], -1.0f, 1.0f) * 32767.0f);
                                         frame[3] = int16_t(std::clamp(tmpR[i], -1.0f, 1.0f) * 32767.0f);
                                     }

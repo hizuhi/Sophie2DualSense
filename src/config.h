@@ -20,13 +20,15 @@ struct Config {
     bool enableCameraQuake = true;
     bool enableAdaptiveTriggers = true;
     bool enableLightbar = true;
+    bool enableSpeaker = true;        // PS5 DualSense built-in controller speaker chimes (USB Ch 0/1)
     bool enableWeatherAmbience = true;
     bool enableStereoFootsteps = true;
     bool debugLogEvents = false;
 
     float masterGain = 0.85f;
     float triggerStrength = 0.80f;    // 0.0 .. 1.0 global adaptive trigger force scale
-    float lightbarBrightness = 0.75f; // 0.0 .. 1.0
+    float lightbarBrightness = 0.85f; // 0.0 .. 1.0
+    float speakerVolume = 0.65f;      // 0.0 .. 1.0 (DualSense onboard speaker)
     float cameraQuakeGain = 0.75f;
     float nativeRumbleGain = 0.70f;
 

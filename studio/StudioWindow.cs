@@ -49,9 +49,9 @@ public sealed class StudioWindow : Window
 
     // Tab 1: Overview & Category Controls
     private CheckBox _chkEnabled = null!, _chkUsbHd = null!, _chkSuppressNative = null!;
-    private CheckBox _chkStereoFoot = null!, _chkWeatherRain = null!, _chkCameraQuake = null!;
-    private Slider _sldMaster = null!, _sldTrigger = null!, _sldQuake = null!, _sldNative = null!;
-    private TextBlock _txtMaster = null!, _txtTrigger = null!, _txtQuake = null!, _txtNative = null!;
+    private CheckBox _chkSpeaker = null!, _chkStereoFoot = null!, _chkWeatherRain = null!, _chkCameraQuake = null!;
+    private Slider _sldMaster = null!, _sldSpeaker = null!, _sldTrigger = null!, _sldQuake = null!, _sldNative = null!;
+    private TextBlock _txtMaster = null!, _txtSpeaker = null!, _txtTrigger = null!, _txtQuake = null!, _txtNative = null!;
     private readonly CheckBox[] _catChecks = new CheckBox[9];
     private readonly Slider[] _catSliders = new Slider[9];
     private readonly TextBlock[] _catLabels = new TextBlock[9];
@@ -307,17 +307,20 @@ public sealed class StudioWindow : Window
         leftCol.Children.Add(new TextBlock { Text = "全局开关与输出管线", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = AccentCyan, Margin = new Thickness(0, 0, 0, 8) });
         _chkEnabled        = MakeCheck("启用 PS5 DualSense 事件触觉适配");
         _chkUsbHd          = MakeCheck("USB 4 声道 HD 触觉波形合成（关闭则切回 HID 双马达震动）");
+        _chkSpeaker        = MakeCheck("启用 DualSense 手柄内置扬声器微音效（炼金/破盾/宝箱/天气风铃）");
         _chkSuppressNative = MakeCheck("接管游戏原生 XInput 震动并升级为 HD 波形（防冲突叠加）");
         _chkStereoFoot     = MakeCheck("脚步声左右握把交替立体声微触");
         _chkWeatherRain    = MakeCheck("雨天 / 雷雨微雨滴环境触觉");
         _chkCameraQuake    = MakeCheck("捕获镜头震动 (CameraQuake) 低频冲击");
-        leftCol.Children.Add(_chkEnabled); leftCol.Children.Add(_chkUsbHd); leftCol.Children.Add(_chkSuppressNative);
-        leftCol.Children.Add(_chkStereoFoot); leftCol.Children.Add(_chkWeatherRain); leftCol.Children.Add(_chkCameraQuake);
+        leftCol.Children.Add(_chkEnabled); leftCol.Children.Add(_chkUsbHd); leftCol.Children.Add(_chkSpeaker);
+        leftCol.Children.Add(_chkSuppressNative); leftCol.Children.Add(_chkStereoFoot);
+        leftCol.Children.Add(_chkWeatherRain); leftCol.Children.Add(_chkCameraQuake);
         topGrid.Children.Add(leftCol);
 
         var rightCol = new StackPanel();
         rightCol.Children.Add(new TextBlock { Text = "总控增益", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = AccentGold, Margin = new Thickness(0, 0, 0, 8) });
         rightCol.Children.Add(MakeSliderRow("总触觉强度", 0, 1.8, 0.85, AccentGold, out _sldMaster, out _txtMaster));
+        rightCol.Children.Add(MakeSliderRow("手柄扬声器音量", 0, 1.0, 0.65, AccentGreen, out _sldSpeaker, out _txtSpeaker));
         rightCol.Children.Add(MakeSliderRow("自适应扳机力度", 0, 1.0, 0.80, AccentCyan, out _sldTrigger, out _txtTrigger));
         rightCol.Children.Add(MakeSliderRow("镜头震动增益", 0, 1.5, 0.75, TextMain, out _sldQuake, out _txtQuake));
         rightCol.Children.Add(MakeSliderRow("原生震动融合", 0, 1.5, 0.70, TextMain, out _sldNative, out _txtNative));
@@ -413,6 +416,8 @@ public sealed class StudioWindow : Window
         simWp.Children.Add(MakeButton("模拟雪地冰青", false, (_, _) => _bridge.SimulateSe(1709)));
         simWp.Children.Add(MakeButton("模拟炼金琥珀", false, (_, _) => _bridge.SimulateMode(4)));
         simWp.Children.Add(MakeButton("模拟战斗绯红", false, (_, _) => _bridge.SimulateMode(3)));
+        simWp.Children.Add(MakeButton("试闪品红灯条", true, (_, _) => _bridge.TestLightbar(255, 60, 230, 1.8f)));
+        simWp.Children.Add(MakeButton("试听扬声器炼金钟声", true, (_, _) => _bridge.TestPreset(FindPreset("HP_MIX_GREAT_SUCCESS"), 0.95f, 0f)));
         lightSp.Children.Add(simWp);
         sp.Children.Add(MakeCard(lightSp));
 
@@ -674,6 +679,7 @@ public sealed class StudioWindow : Window
         {
             _chkEnabled.IsChecked = cfg["enabled"]?.GetValue<bool>() ?? true;
             _chkUsbHd.IsChecked = cfg["preferUsbHdAudio"]?.GetValue<bool>() ?? true;
+            _chkSpeaker.IsChecked = cfg["enableSpeaker"]?.GetValue<bool>() ?? true;
             _chkSuppressNative.IsChecked = cfg["suppressNativeXInputRumble"]?.GetValue<bool>() ?? true;
             _chkCameraQuake.IsChecked = cfg["enableCameraQuake"]?.GetValue<bool>() ?? true;
             _chkStereoFoot.IsChecked = cfg["enableStereoFootsteps"]?.GetValue<bool>() ?? true;
@@ -681,6 +687,7 @@ public sealed class StudioWindow : Window
             _chkShowSuppressed.IsChecked = cfg["debugLogEvents"]?.GetValue<bool>() ?? false;
 
             _sldMaster.Value = cfg["masterGain"]?.GetValue<double>() ?? 0.85;
+            _sldSpeaker.Value = cfg["speakerVolume"]?.GetValue<double>() ?? 0.65;
             _sldTrigger.Value = cfg["triggerStrength"]?.GetValue<double>() ?? 0.80;
             _sldQuake.Value = cfg["cameraQuakeGain"]?.GetValue<double>() ?? 0.75;
             _sldNative.Value = cfg["nativeRumbleGain"]?.GetValue<double>() ?? 0.70;
@@ -714,6 +721,7 @@ public sealed class StudioWindow : Window
     private void UpdateSliderLabels()
     {
         _txtMaster.Text = $"{_sldMaster.Value * 100:0}%";
+        _txtSpeaker.Text = $"{_sldSpeaker.Value * 100:0}%";
         _txtTrigger.Text = $"{_sldTrigger.Value * 100:0}%";
         _txtQuake.Text = $"{_sldQuake.Value * 100:0}%";
         _txtNative.Text = $"{_sldNative.Value * 100:0}%";
@@ -740,10 +748,12 @@ public sealed class StudioWindow : Window
             ["enableCameraQuake"] = _chkCameraQuake.IsChecked == true,
             ["enableAdaptiveTriggers"] = _chkTrigEnable.IsChecked == true,
             ["enableLightbar"] = _chkLightEnable.IsChecked == true,
+            ["enableSpeaker"] = _chkSpeaker.IsChecked == true,
             ["enableWeatherAmbience"] = _chkWeatherRain.IsChecked == true,
             ["enableStereoFootsteps"] = _chkStereoFoot.IsChecked == true,
             ["debugLogEvents"] = _chkShowSuppressed.IsChecked == true,
             ["masterGain"] = Math.Round(_sldMaster.Value, 3),
+            ["speakerVolume"] = Math.Round(_sldSpeaker.Value, 3),
             ["triggerStrength"] = Math.Round(_sldTrigger.Value, 3),
             ["lightbarBrightness"] = Math.Round(_sldLightBright.Value, 3),
             ["cameraQuakeGain"] = Math.Round(_sldQuake.Value, 3),
@@ -781,8 +791,8 @@ public sealed class StudioWindow : Window
         {
             ["enabled"] = true, ["preferUsbHdAudio"] = true, ["suppressNativeXInputRumble"] = true,
             ["enableCameraQuake"] = true, ["enableAdaptiveTriggers"] = true, ["enableLightbar"] = true,
-            ["enableWeatherAmbience"] = true, ["enableStereoFootsteps"] = true, ["debugLogEvents"] = false,
-            ["masterGain"] = 0.85, ["triggerStrength"] = 0.80, ["lightbarBrightness"] = 0.75,
+            ["enableSpeaker"] = true, ["enableWeatherAmbience"] = true, ["enableStereoFootsteps"] = true, ["debugLogEvents"] = false,
+            ["masterGain"] = 0.85, ["speakerVolume"] = 0.65, ["triggerStrength"] = 0.80, ["lightbarBrightness"] = 0.85,
             ["cameraQuakeGain"] = 0.75, ["nativeRumbleGain"] = 0.70,
             ["triggerFieldSprint"] = true, ["triggerSlingshotBow"] = true, ["triggerFishingTension"] = true,
             ["triggerAlchemyDetent"] = true, ["triggerBattleGuard"] = true,

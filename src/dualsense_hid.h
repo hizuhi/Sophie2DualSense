@@ -60,6 +60,7 @@ public:
     void SetTriggers(const TriggerProfile& left, const TriggerProfile& right);
     void SetTargetLightbar(uint8_t r, uint8_t g, uint8_t b, float brightness);
     void FlashLightbar(uint8_t r, uint8_t g, uint8_t b, float durationSec);
+    void SetSpeakerRouting(bool enabled, float volume);
     void SetHidRumble(float leftLow, float rightHigh);
 
     ConnectionType GetConnectionType() const { return connType_.load(); }
@@ -70,6 +71,7 @@ private:
     void WorkerLoop();
     bool TryConnect();
     void CloseDevice();
+    void AdvanceLightbar(float dt, uint8_t& outR, uint8_t& outG, uint8_t& outB);
     bool SendReport(bool forceAll);
     static void EncodeTrigger(const TriggerProfile& prof, float scale, uint8_t out[11]);
     static uint32_t ComputeBtCrc32(const uint8_t* data, size_t len);
@@ -102,6 +104,11 @@ private:
     float flashTotal_ = 0.25f;
 
     uint8_t lastLightR_ = 0, lastLightG_ = 0, lastLightB_ = 0;
+    uint8_t desiredR_ = 0, desiredG_ = 0, desiredB_ = 0;
+    bool speakerEnabled_ = true;
+    float speakerVolume_ = 0.65f;
+    bool lastSentSpeakerEn_ = false;
+    uint8_t lastSentSpeakerVol_ = 255;
     float hidMotorL_ = 0.0f;
     float hidMotorR_ = 0.0f;
     uint8_t lastMotorL_ = 0, lastMotorR_ = 0;

@@ -21,9 +21,12 @@ public:
 
     void SetPreferUsbHdAudio(bool prefer);
     void SetMasterGain(float gain);
+    void SetSpeakerGain(float gain); // 0.0 = muted, 0.0..1.0 = DualSense onboard speaker Ch 0/1
 
     // Trigger a procedural HD haptic preset (pan: -1.0 left .. +1.0 right)
     void TriggerPreset(HapticPreset preset, float gain, float pan = 0.0f);
+    // Trigger an optional PS5-style controller speaker chime on Ch 0/1
+    void TriggerSpeakerPreset(HapticPreset preset, float gain = 0.85f);
 
     // Continuous background layers
     void AddCameraQuake(float intensity, float durationSec);
@@ -52,14 +55,17 @@ private:
     };
 
     void AudioLoop();
-    void RenderBlock(float* outL, float* outR, int frames);
+    void RenderBlock(float* outSpk, float* outL, float* outR, int frames);
     static void RenderVoiceSample(Voice& v, float dt, float& sL, float& sR);
+    static float RenderSpeakerSample(Voice& v, float dt);
     static float PresetDuration(HapticPreset p);
+    static float SpeakerPresetDuration(HapticPreset p);
 
     std::atomic<bool> running_{false};
     std::atomic<bool> preferUsbHdAudio_{true};
     std::atomic<bool> hdAudioActive_{false};
     std::atomic<float> masterGain_{0.85f};
+    std::atomic<float> speakerGain_{0.65f};
     std::thread audioThread_;
 
     mutable std::mutex epMtx_;
@@ -67,6 +73,8 @@ private:
 
     std::mutex voiceMtx_;
     Voice voices_[MAX_VOICES]{};
+    static constexpr int MAX_SPK_VOICES = 12;
+    Voice spkVoices_[MAX_SPK_VOICES]{};
     uint32_t voiceCounter_ = 0;
 
     // Continuous layers (protected by voiceMtx_ or atomics)

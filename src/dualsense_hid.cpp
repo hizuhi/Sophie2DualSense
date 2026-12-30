@@ -99,6 +99,12 @@ void DualSenseHid::FlashLightbar(uint8_t r, uint8_t g, uint8_t b, float duration
     flashRemain_ = flashTotal_;
 }
 
+void DualSenseHid::SetSpeakerRouting(bool enabled, float volume) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    speakerEnabled_ = enabled;
+    speakerVolume_ = std::clamp(volume, 0.0f, 1.0f);
+}
+
 void DualSenseHid::SetHidRumble(float leftLow, float rightHigh) {
     std::lock_guard<std::mutex> lk(stateMtx_);
     hidMotorL_ = std::clamp(leftLow, 0.0f, 1.0f);
@@ -114,9 +120,9 @@ DualSenseStatus DualSenseHid::GetStatus() const {
     st.lightR = lastLightR_;
     st.lightG = lastLightG_;
     st.lightB = lastLightB_;
-    st.desiredLightR = uint8_t(std::clamp(int(std::round(dstR_ * lightBright_)), 0, 255));
-    st.desiredLightG = uint8_t(std::clamp(int(std::round(dstG_ * lightBright_)), 0, 255));
-    st.desiredLightB = uint8_t(std::clamp(int(std::round(dstB_ * lightBright_)), 0, 255));
+    st.desiredLightR = desiredR_;
+    st.desiredLightG = desiredG_;
+    st.desiredLightB = desiredB_;
     st.leftTrigger = targetLeft_;
     st.rightTrigger = targetRight_;
     st.hidMotorLeft = lastMotorL_;
@@ -299,6 +305,29 @@ void DualSenseHid::EncodeTrigger(const TriggerProfile& prof, float scale, uint8_
     }
 }
 
+void DualSenseHid::AdvanceLightbar(float dt, uint8_t& outR, uint8_t& outG, uint8_t& outB) {
+    constexpr float alpha = 0.20f;
+    curR_ += (dstR_ - curR_) * alpha;
+    curG_ += (dstG_ - curG_) * alpha;
+    curB_ += (dstB_ - curB_) * alpha;
+
+    float r = curR_, g = curG_, b = curB_;
+    if (flashRemain_ > 0.0f) {
+        float ft = std::clamp(flashRemain_ / flashTotal_, 0.0f, 1.0f);
+        r = r * (1.0f - ft) + flashR_ * ft;
+        g = g * (1.0f - ft) + flashG_ * ft;
+        b = b * (1.0f - ft) + flashB_ * ft;
+        flashRemain_ = std::max(0.0f, flashRemain_ - dt);
+    }
+
+    outR = uint8_t(std::clamp(int(std::round(r * lightBright_)), 0, 255));
+    outG = uint8_t(std::clamp(int(std::round(g * lightBright_)), 0, 255));
+    outB = uint8_t(std::clamp(int(std::round(b * lightBright_)), 0, 255));
+    desiredR_ = outR;
+    desiredG_ = outG;
+    desiredB_ = outB;
+}
+
 bool DualSenseHid::SendReport(bool forceAll) {
     if (hDev_ == INVALID_HANDLE_VALUE) return false;
     ConnectionType ct = connType_.load();
@@ -310,9 +339,12 @@ bool DualSenseHid::SendReport(bool forceAll) {
     float trigScale = 0.8f;
     uint8_t outR = 0, outG = 0, outB = 0;
     uint8_t mL = 0, mR = 0;
+    bool spkEn = false;
+    uint8_t spkVolByte = 0;
     bool trigChanged = false;
     bool lightChanged = false;
     bool motorChanged = false;
+    bool speakerChanged = false;
 
     {
         std::lock_guard<std::mutex> lk(stateMtx_);
@@ -320,28 +352,13 @@ bool DualSenseHid::SendReport(bool forceAll) {
         rightP = targetRight_;
         trigScale = triggerScale_;
 
-        // Smooth 60Hz lightbar interpolation + transient flash blend
-        constexpr float dt = 1.0f / 60.0f;
-        constexpr float alpha = 0.14f;
-        curR_ += (dstR_ - curR_) * alpha;
-        curG_ += (dstG_ - curG_) * alpha;
-        curB_ += (dstB_ - curB_) * alpha;
-
-        float r = curR_, g = curG_, b = curB_;
-        if (flashRemain_ > 0.0f) {
-            float ft = std::clamp(flashRemain_ / flashTotal_, 0.0f, 1.0f);
-            r = r * (1.0f - ft) + flashR_ * ft;
-            g = g * (1.0f - ft) + flashG_ * ft;
-            b = b * (1.0f - ft) + flashB_ * ft;
-            flashRemain_ = std::max(0.0f, flashRemain_ - dt);
-        }
-
-        outR = uint8_t(std::clamp(int(std::round(r * lightBright_)), 0, 255));
-        outG = uint8_t(std::clamp(int(std::round(g * lightBright_)), 0, 255));
-        outB = uint8_t(std::clamp(int(std::round(b * lightBright_)), 0, 255));
+        AdvanceLightbar(1.0f / 60.0f, outR, outG, outB);
 
         mL = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorL_ * 255.0f)), 0, 255)) : 0;
         mR = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorR_ * 255.0f)), 0, 255)) : 0;
+
+        spkEn = (ct == ConnectionType::USB) && speakerEnabled_ && (speakerVolume_ > 0.01f);
+        spkVolByte = spkEn ? uint8_t(std::clamp(int(std::round(speakerVolume_ * 100.0f)), 1, 100)) : 0;
 
         bool scaleChanged = std::abs(trigScale - lastSentTrigScale_) > 0.005f;
         bool hasActiveTrig = (leftP.mode != TriggerMode::Off || rightP.mode != TriggerMode::Off) && trigScale > 0.01f;
@@ -352,6 +369,9 @@ bool DualSenseHid::SendReport(bool forceAll) {
                       (periodicRefresh && hasActiveTrig) || forceAll || needInitPacket_;
         lightChanged = (outR != lastLightR_) || (outG != lastLightG_) || (outB != lastLightB_) ||
                        (periodicRefresh && (outR > 0 || outG > 0 || outB > 0)) || forceAll || needInitPacket_;
+        speakerChanged = (ct == ConnectionType::USB) &&
+                         ((spkEn != lastSentSpeakerEn_) || (spkVolByte != lastSentSpeakerVol_) ||
+                          (periodicRefresh && spkEn) || forceAll || needInitPacket_);
         motorChanged = useLegacyRumble && ((mL != lastMotorL_) || (mR != lastMotorR_) || mL > 0 || mR > 0 || forceAll);
 
         // If we previously sent legacy rumble and now switched to USB HD audio, send one zero-rumble clear!
@@ -362,8 +382,41 @@ bool DualSenseHid::SendReport(bool forceAll) {
         }
     }
 
-    if (!trigChanged && !lightChanged && !motorChanged) {
+    if (!trigChanged && !lightChanged && !motorChanged && !speakerChanged) {
         return true;
+    }
+
+    // On first connect, send a dedicated lightbar-pulse-clear packet BEFORE the first RGB packet
+    // (sending LIGHT_OUT 0x02 in the same packet as RGB can cause some DualSense firmwares to fade out RGB!)
+    if (needInitPacket_) {
+        uint8_t initBuf[78]{};
+        uint8_t* ip = nullptr;
+        DWORD initLen = 0;
+        if (ct == ConnectionType::USB) {
+            initBuf[0] = 0x02;
+            ip = &initBuf[1];
+            initLen = (outputReportLen_ >= 48 && outputReportLen_ <= 64) ? outputReportLen_ : 48;
+        } else {
+            initBuf[0] = 0x31;
+            initBuf[1] = uint8_t((btSeq_++ << 4) | 0x02);
+            ip = &initBuf[2];
+            initLen = 78;
+        }
+        ip[1] = 0x02 | 0x10; // POWER_SAVE (unmute) | PLAYER_INDICATOR
+        ip[9] = 0x00;        // Do NOT mute haptics or speaker
+        ip[38] = 0x01;       // LIGHTBAR_SETUP_CONTROL_ENABLE
+        ip[41] = 0x02;       // LIGHTBAR_SETUP_LIGHT_OUT (disable boot blue fade)
+        ip[43] = 0x04;       // Single center Player LED
+        if (ct == ConnectionType::Bluetooth) {
+            uint32_t crc = ComputeBtCrc32(initBuf, 74);
+            initBuf[74] = uint8_t(crc & 0xFF);
+            initBuf[75] = uint8_t((crc >> 8) & 0xFF);
+            initBuf[76] = uint8_t((crc >> 16) & 0xFF);
+            initBuf[77] = uint8_t((crc >> 24) & 0xFF);
+        }
+        DWORD w0 = 0;
+        WriteFile(hDev_, initBuf, initLen, &w0, nullptr);
+        Sleep(10);
     }
 
     uint8_t buf[78]{};
@@ -381,9 +434,6 @@ bool DualSenseHid::SendReport(bool forceAll) {
         writeLen = 78;
     }
 
-    // valid_flag0:
-    // IMPORTANT: On USB with WASAPI 4ch HD Haptics active, DO NOT set 0x01/0x02 unless clearing legacy rumble,
-    // so DualSense voice-coil actuators play pure 48kHz stereo USB audio unimpeded!
     uint8_t flag0 = 0;
     uint8_t flag1 = 0;
     uint8_t flag2 = 0;
@@ -395,11 +445,23 @@ bool DualSenseHid::SendReport(bool forceAll) {
         p[3] = mL;
         prevLegacyRumbleSent_ = true;
     } else if (prevLegacyRumbleSent_) {
-        // Clear legacy rumble once when transitioning to USB HD Audio
         flag0 |= 0x03;
         p[2] = 0;
         p[3] = 0;
         prevLegacyRumbleSent_ = false;
+    }
+
+    if (speakerChanged) {
+        // Route USB Ch 0/1 to DualSense onboard mono speaker (OUTPUT_PATH_SEL = 0x30) & set speaker volume (0..100)
+        flag0 |= 0x20 | 0x80; // SPEAKER_VOLUME_ENABLE | AUDIO_CONTROL_ENABLE
+        flag1 |= 0x02;        // POWER_SAVE_CONTROL (ensure speaker & haptics unmuted)
+        p[5] = spkVolByte;    // speaker_volume (0x00..0x64)
+        p[7] = spkEn ? 0x30 : 0x00; // audio_control: 0x30 = onboard speaker, 0x00 = default headphones
+        p[9] = 0x00;          // unmute speaker & haptics
+        if (spkEn) {
+            flag1 |= 0x80;    // AUDIO_CONTROL2_ENABLE
+            p[37] = 0x02;     // gentle +6dB onboard speaker preamp gain
+        }
     }
 
     if (trigChanged) {
@@ -408,17 +470,9 @@ bool DualSenseHid::SendReport(bool forceAll) {
         EncodeTrigger(leftP, trigScale, &p[21]);
     }
 
-    if (needInitPacket_) {
-        // Ensure haptics power save is UNMUTED (0x00) and lightbar fadeout disabled (0x02)
-        flag1 |= 0x02 | 0x10; // POWER_SAVE | PLAYER_INDICATOR
-        p[9] = 0x00;          // Do NOT mute haptics or speaker
-        p[43] = 0x04;         // Single center Player LED (clean PS5 look)
-        flag2 |= 0x01;        // LIGHTBAR_SETUP_CONTROL_ENABLE
-        p[41] = 0x02;         // Disable default pulse fadeout
-    }
-
     if (lightChanged) {
-        flag1 |= 0x04; // LIGHTBAR_CONTROL_ENABLE
+        flag1 |= 0x04 | 0x20; // LIGHTBAR_CONTROL_ENABLE | LED_BRIGHTNESS_CONTROL_ENABLE
+        p[42] = 0x00;         // Full LED brightness (0x00=High, 0x01=Med, 0x02=Low)
         p[44] = outR;
         p[45] = outG;
         p[46] = outB;
@@ -455,6 +509,10 @@ bool DualSenseHid::SendReport(bool forceAll) {
             lastLightG_ = outG;
             lastLightB_ = outB;
         }
+        if (speakerChanged) {
+            lastSentSpeakerEn_ = spkEn;
+            lastSentSpeakerVol_ = spkVolByte;
+        }
         lastMotorL_ = mL;
         lastMotorR_ = mR;
         needInitPacket_ = false;
@@ -466,6 +524,12 @@ void DualSenseHid::WorkerLoop() {
     auto lastProbe = std::chrono::steady_clock::now() - std::chrono::seconds(5);
     while (running_.load()) {
         if (hDev_ == INVALID_HANDLE_VALUE) {
+            // Keep lightbar interpolation & flashes advancing even when HID is cloaked (Steam Input relay mode!)
+            {
+                std::lock_guard<std::mutex> lk(stateMtx_);
+                uint8_t r = 0, g = 0, b = 0;
+                AdvanceLightbar(1.0f / 60.0f, r, g, b);
+            }
             auto now = std::chrono::steady_clock::now();
             if (now - lastProbe >= std::chrono::milliseconds(1000)) {
                 lastProbe = now;
@@ -473,7 +537,7 @@ void DualSenseHid::WorkerLoop() {
                     SendReport(true);
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
 

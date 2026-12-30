@@ -13,7 +13,7 @@
 
 不同于直接采集系统混音的音频转震动工具，**Sophie 2 DualSense** 通过轻量级 `XINPUT1_3.dll` 代理直接捕获游戏引擎内部事件，**天然与 BGM 及角色语音物理隔离（零误触）**，将 650+ 具名游戏事件、镜头震动与实时场景状态精准映射为 PS5 独占级触觉体验：
 
-- **真 4 声道 48kHz WASAPI HD 触觉波形合成（USB 有线）**：内置 32 复音程序化触觉合成器（`35Hz–360Hz` 专调音圈甜点频段），直驱 DualSense 左右握把音圈（Channels 2 & 3），并自动为蓝牙无线无缝回退至 DualSense `0x31 + CRC32` 双马达震动。
+- **真 4 声道 48kHz WASAPI HD 触觉 + 手柄内置扬声器（USB 有线）**：Ch 2/3 内置 32 复音程序化 HD 触觉合成器直驱 DualSense 左右握把音圈；**Ch 0/1 内置 PS5 风格手柄扬声器微音效合成**（炼金玻璃音/大成功和弦、破盾玻璃碎裂、暴击/格挡金属音、采水晶、开宝箱、钓鱼咬钩、切换天气风铃等，可在面板独立开关与调音量），蓝牙无线自动无缝回退至 `0x31 + CRC32` 双马达震动。
 - **全场景自适应扳机（L2 / R2）**：
   - **弹弓瞄准** (`FMMinigameAiming`)：R2 真实弹性拉弦与松手回弹（DualSense `Bow 0x22` 模式）
   - **钓鱼小游戏** (`FMMinigameFishing`)：R2 鱼线拉扯震动张力，咬钩瞬时加重（`Vibration 0x26` 模式）
@@ -53,7 +53,7 @@ flowchart LR
 
 ## 快速安装 · Quick Install
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.0.2-win-x64.zip`。
+1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.1.0-win-x64.zip`。
 2. 解压到《苏菲的炼金工坊2》游戏根目录（与 `Atelier_Sophie_2.exe` 同级），确保目录结构如下：
    ```text
    Atelier Sophie 2/

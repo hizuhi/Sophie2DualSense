@@ -133,7 +133,8 @@ __declspec(dllexport) void s2ds_hid_relay_update(
     int hdAudioActive, float trigScale,
     int lm, int l0, int l1, int l2, int l3,
     int rm, int r0, int r1, int r2, int r3,
-    int r, int g, int b, float envLow, float envHigh) {
+    int r, int g, int b, float envLow, float envHigh,
+    int spkEn, float spkVol) {
     std::lock_guard<std::mutex> lk(g_apiMtx);
     if (!g_hidRelay) return;
     g_hidRelay->SetUsbHdAudioActive(hdAudioActive != 0);
@@ -142,6 +143,7 @@ __declspec(dllexport) void s2ds_hid_relay_update(
     s2ds::TriggerProfile rp{static_cast<s2ds::TriggerMode>(rm), uint8_t(r0), uint8_t(r1), uint8_t(r2), uint8_t(r3)};
     g_hidRelay->SetTriggers(lp, rp);
     g_hidRelay->SetTargetLightbar(uint8_t(r), uint8_t(g), uint8_t(b), 1.0f);
+    g_hidRelay->SetSpeakerRouting(spkEn != 0, spkVol);
     g_hidRelay->SetHidRumble(envLow, envHigh);
 }
 
