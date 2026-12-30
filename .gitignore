@@ -1,0 +1,33 @@
+# Build outputs & binaries
+*.dll
+*.dll.old
+*.dll.new
+*.exe
+*.pdb
+*.obj
+*.o
+*.lib
+*.a
+*.exp
+*.zip
+*.deps.json
+*.runtimeconfig.json
+
+# Studio .NET build artifacts
+studio/bin/
+studio/obj/
+
+# Local runtime config & staging
+Sophie2DualSense.json
+dist/
+build/
+
+# Temporary analysis artifacts
+tools/probe_dump/
+tools/_tmp*
+tools/*.exe
+tools/probe_*.py
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

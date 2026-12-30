@@ -1,0 +1,477 @@
+#include "dualsense_hid.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <setupapi.h>
+#include <hidsdi.h>
+#include <hidpi.h>
+
+namespace s2ds {
+
+static constexpr uint16_t SONY_VID = 0x054C;
+static constexpr uint16_t DS5_PID = 0x0CE6;
+static constexpr uint16_t DS5_EDGE_PID = 0x0DF2;
+
+static uint32_t g_crcTable[256];
+static bool g_crcReady = false;
+
+static void initCrc32Table() {
+    if (g_crcReady) return;
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; ++k) {
+            c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        }
+        g_crcTable[i] = c;
+    }
+    g_crcReady = true;
+}
+
+uint32_t DualSenseHid::ComputeBtCrc32(const uint8_t* data, size_t len) {
+    initCrc32Table();
+    uint32_t crc = 0xFFFFFFFFu;
+    // DualSense Bluetooth Output Report seed byte 0xA2
+    crc = g_crcTable[(crc ^ 0xA2u) & 0xFFu] ^ (crc >> 8);
+    for (size_t i = 0; i < len; ++i) {
+        crc = g_crcTable[(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+DualSenseHid::DualSenseHid() = default;
+
+DualSenseHid::~DualSenseHid() {
+    Stop();
+}
+
+void DualSenseHid::Start() {
+    if (running_.exchange(true)) return;
+    worker_ = std::thread(&DualSenseHid::WorkerLoop, this);
+}
+
+void DualSenseHid::Stop() {
+    if (!running_.exchange(false)) return;
+    if (worker_.joinable()) worker_.join();
+    // Reset triggers & motors cleanly before closing
+    if (hDev_ != INVALID_HANDLE_VALUE) {
+        {
+            std::lock_guard<std::mutex> lk(stateMtx_);
+            targetLeft_ = TriggerProfile{};
+            targetRight_ = TriggerProfile{};
+            hidMotorL_ = 0.0f;
+            hidMotorR_ = 0.0f;
+        }
+        SendReport(true);
+        CloseDevice();
+    }
+}
+
+void DualSenseHid::SetUsbHdAudioActive(bool active) {
+    usbHdAudioActive_.store(active);
+}
+
+void DualSenseHid::SetTriggerScale(float scale) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    triggerScale_ = std::clamp(scale, 0.0f, 1.0f);
+}
+
+void DualSenseHid::SetTriggers(const TriggerProfile& left, const TriggerProfile& right) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    targetLeft_ = left;
+    targetRight_ = right;
+}
+
+void DualSenseHid::SetTargetLightbar(uint8_t r, uint8_t g, uint8_t b, float brightness) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    dstR_ = float(r);
+    dstG_ = float(g);
+    dstB_ = float(b);
+    lightBright_ = std::clamp(brightness, 0.0f, 1.0f);
+}
+
+void DualSenseHid::FlashLightbar(uint8_t r, uint8_t g, uint8_t b, float durationSec) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    flashR_ = float(r);
+    flashG_ = float(g);
+    flashB_ = float(b);
+    flashTotal_ = std::max(0.05f, durationSec);
+    flashRemain_ = flashTotal_;
+}
+
+void DualSenseHid::SetHidRumble(float leftLow, float rightHigh) {
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    hidMotorL_ = std::clamp(leftLow, 0.0f, 1.0f);
+    hidMotorR_ = std::clamp(rightHigh, 0.0f, 1.0f);
+}
+
+DualSenseStatus DualSenseHid::GetStatus() const {
+    DualSenseStatus st;
+    st.conn = connType_.load();
+    st.isEdge = isEdge_.load();
+    st.usbHdAudioActive = usbHdAudioActive_.load();
+    std::lock_guard<std::mutex> lk(stateMtx_);
+    st.lightR = lastLightR_;
+    st.lightG = lastLightG_;
+    st.lightB = lastLightB_;
+    st.desiredLightR = uint8_t(std::clamp(int(std::round(dstR_ * lightBright_)), 0, 255));
+    st.desiredLightG = uint8_t(std::clamp(int(std::round(dstG_ * lightBright_)), 0, 255));
+    st.desiredLightB = uint8_t(std::clamp(int(std::round(dstB_ * lightBright_)), 0, 255));
+    st.leftTrigger = targetLeft_;
+    st.rightTrigger = targetRight_;
+    st.hidMotorLeft = lastMotorL_;
+    st.hidMotorRight = lastMotorR_;
+    return st;
+}
+
+void DualSenseHid::CloseDevice() {
+    if (hDev_ != INVALID_HANDLE_VALUE) {
+        CloseHandle(hDev_);
+        hDev_ = INVALID_HANDLE_VALUE;
+    }
+    outputReportLen_ = 0;
+    connType_.store(ConnectionType::Disconnected);
+    isEdge_.store(false);
+}
+
+bool DualSenseHid::TryConnect() {
+    GUID hidGuid{};
+    HidD_GetHidGuid(&hidGuid);
+
+    HDEVINFO devInfo = SetupDiGetClassDevsW(&hidGuid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (devInfo == INVALID_HANDLE_VALUE) return false;
+
+    SP_DEVICE_INTERFACE_DATA ifData{};
+    ifData.cbSize = sizeof(ifData);
+
+    bool found = false;
+    for (DWORD idx = 0; SetupDiEnumDeviceInterfaces(devInfo, nullptr, &hidGuid, idx, &ifData); ++idx) {
+        DWORD reqSize = 0;
+        SetupDiGetDeviceInterfaceDetailW(devInfo, &ifData, nullptr, 0, &reqSize, nullptr);
+        if (reqSize == 0) continue;
+
+        std::string detailBuf(reqSize, '\0');
+        auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(detailBuf.data());
+        detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+
+        if (!SetupDiGetDeviceInterfaceDetailW(devInfo, &ifData, detail, reqSize, nullptr, nullptr))
+            continue;
+
+        HANDLE h = CreateFileW(
+            detail->DevicePath,
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr,
+            OPEN_EXISTING,
+            0,
+            nullptr
+        );
+        if (h == INVALID_HANDLE_VALUE) continue;
+
+        HIDD_ATTRIBUTES attrs{};
+        attrs.Size = sizeof(attrs);
+        if (HidD_GetAttributes(h, &attrs) &&
+            attrs.VendorID == SONY_VID &&
+            (attrs.ProductID == DS5_PID || attrs.ProductID == DS5_EDGE_PID)) {
+
+            PHIDP_PREPARSED_DATA preparsed = nullptr;
+            if (HidD_GetPreparsedData(h, &preparsed)) {
+                HIDP_CAPS caps{};
+                if (HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS && caps.OutputReportByteLength >= 48) {
+                    hDev_ = h;
+                    outputReportLen_ = caps.OutputReportByteLength;
+                    isEdge_.store(attrs.ProductID == DS5_EDGE_PID);
+                    if (outputReportLen_ >= 78) {
+                        connType_.store(ConnectionType::Bluetooth);
+                        // Reading Feature Report 0x05 switches DualSense BT into Enhanced Mode (0x31)
+                        uint8_t feat[41]{};
+                        feat[0] = 0x05;
+                        HidD_GetFeature(hDev_, feat, sizeof(feat));
+                    } else {
+                        connType_.store(ConnectionType::USB);
+                    }
+                    needInitPacket_ = true;
+                    found = true;
+                }
+                HidD_FreePreparsedData(preparsed);
+            }
+        }
+        if (found) break;
+        CloseHandle(h);
+    }
+
+    SetupDiDestroyDeviceInfoList(devInfo);
+    return found;
+}
+
+void DualSenseHid::EncodeTrigger(const TriggerProfile& prof, float scale, uint8_t out[11]) {
+    std::memset(out, 0, 11);
+    if (prof.mode == TriggerMode::Off || scale <= 0.01f) {
+        out[0] = 0x05; // Off
+        return;
+    }
+
+    auto scaleByte = [&](uint8_t v) -> uint8_t {
+        int s = int(std::round(float(v) * scale));
+        return uint8_t(std::clamp(s, 0, 255));
+    };
+    auto scaleZoneStrength = [&](uint8_t v) -> uint8_t {
+        int s = int(std::round(float(v) * scale));
+        return uint8_t(std::clamp(s, (v > 0) ? 1 : 0, 7));
+    };
+
+    switch (prof.mode) {
+        case TriggerMode::Continuous:
+            out[0] = 0x01;
+            out[1] = prof.p0;             // startPos (0..255)
+            out[2] = scaleByte(prof.p1);  // force (0..255)
+            break;
+
+        case TriggerMode::SectionClick:
+            out[0] = 0x02;
+            out[1] = prof.p0;             // startPos
+            out[2] = std::max<uint8_t>(prof.p1, uint8_t(std::min<int>(255, int(prof.p0) + 12)));
+            out[3] = scaleByte(prof.p2);  // force
+            break;
+
+        case TriggerMode::BowElastic: {
+            // DualSense Mode 0x22 (Bow) — genuine elastic tension + snapback!
+            uint8_t sz = std::clamp<uint8_t>(prof.p0, 1, 7);
+            uint8_t ez = std::clamp<uint8_t>(prof.p1, uint8_t(sz + 1), 8);
+            uint16_t mask = uint16_t((1u << sz) | (1u << ez));
+            uint8_t f = scaleZoneStrength(prof.p2 ? prof.p2 : 5);
+            uint8_t snap = scaleZoneStrength(prof.p3 ? prof.p3 : 4);
+            out[0] = 0x22;
+            out[1] = uint8_t(mask & 0xFF);
+            out[2] = uint8_t((mask >> 8) & 0xFF);
+            out[3] = uint8_t((f & 0x07) | ((snap & 0x07) << 3));
+            break;
+        }
+
+        case TriggerMode::FeedbackRamp: {
+            // DualSense Mode 0x21 (10-zone progressive feedback curve)
+            uint8_t sz = std::clamp<uint8_t>(prof.p0, 0, 8);
+            uint8_t maxStr = scaleZoneStrength(prof.p1 ? prof.p1 : 6);
+            uint16_t mask = 0;
+            uint32_t packed = 0;
+            int span = std::max(1, 9 - int(sz));
+            for (int z = sz; z < 10; ++z) {
+                mask |= uint16_t(1u << z);
+                float t = float(z - sz) / float(span);
+                uint32_t st = uint32_t(std::clamp(int(std::round(1.0f + t * float(maxStr - 1))), 1, 7));
+                packed |= (st << (3 * z));
+            }
+            out[0] = 0x21;
+            out[1] = uint8_t(mask & 0xFF);
+            out[2] = uint8_t((mask >> 8) & 0xFF);
+            out[3] = uint8_t(packed & 0xFF);
+            out[4] = uint8_t((packed >> 8) & 0xFF);
+            out[5] = uint8_t((packed >> 16) & 0xFF);
+            out[6] = uint8_t((packed >> 24) & 0xFF);
+            break;
+        }
+
+        case TriggerMode::Vibration: {
+            // DualSense Mode 0x26 (10-zone vibration — reliable across all firmwares!)
+            uint8_t sz = std::clamp<uint8_t>(prof.p0, 0, 8);
+            uint8_t amp = scaleZoneStrength(prof.p1 ? prof.p1 : 5);
+            uint8_t freq = std::clamp<uint8_t>(prof.p2 ? prof.p2 : 24, 2, 120);
+            uint16_t mask = 0;
+            uint32_t packed = 0;
+            for (int z = sz; z < 10; ++z) {
+                mask |= uint16_t(1u << z);
+                packed |= (uint32_t(amp & 0x07) << (3 * z));
+            }
+            out[0] = 0x26;
+            out[1] = uint8_t(mask & 0xFF);
+            out[2] = uint8_t((mask >> 8) & 0xFF);
+            out[3] = uint8_t(packed & 0xFF);
+            out[4] = uint8_t((packed >> 8) & 0xFF);
+            out[5] = uint8_t((packed >> 16) & 0xFF);
+            out[6] = uint8_t((packed >> 24) & 0xFF);
+            out[9] = freq;
+            break;
+        }
+
+        default:
+            out[0] = 0x05;
+            break;
+    }
+}
+
+bool DualSenseHid::SendReport(bool forceAll) {
+    if (hDev_ == INVALID_HANDLE_VALUE) return false;
+    ConnectionType ct = connType_.load();
+    if (ct == ConnectionType::Disconnected) return false;
+
+    bool useLegacyRumble = (ct == ConnectionType::Bluetooth) || (!usbHdAudioActive_.load());
+
+    TriggerProfile leftP, rightP;
+    float trigScale = 0.8f;
+    uint8_t outR = 0, outG = 0, outB = 0;
+    uint8_t mL = 0, mR = 0;
+    bool trigChanged = false;
+    bool lightChanged = false;
+    bool motorChanged = false;
+
+    {
+        std::lock_guard<std::mutex> lk(stateMtx_);
+        leftP = targetLeft_;
+        rightP = targetRight_;
+        trigScale = triggerScale_;
+
+        // Smooth 60Hz lightbar interpolation + transient flash blend
+        constexpr float dt = 1.0f / 60.0f;
+        constexpr float alpha = 0.14f;
+        curR_ += (dstR_ - curR_) * alpha;
+        curG_ += (dstG_ - curG_) * alpha;
+        curB_ += (dstB_ - curB_) * alpha;
+
+        float r = curR_, g = curG_, b = curB_;
+        if (flashRemain_ > 0.0f) {
+            float ft = std::clamp(flashRemain_ / flashTotal_, 0.0f, 1.0f);
+            r = r * (1.0f - ft) + flashR_ * ft;
+            g = g * (1.0f - ft) + flashG_ * ft;
+            b = b * (1.0f - ft) + flashB_ * ft;
+            flashRemain_ = std::max(0.0f, flashRemain_ - dt);
+        }
+
+        outR = uint8_t(std::clamp(int(std::round(r * lightBright_)), 0, 255));
+        outG = uint8_t(std::clamp(int(std::round(g * lightBright_)), 0, 255));
+        outB = uint8_t(std::clamp(int(std::round(b * lightBright_)), 0, 255));
+
+        mL = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorL_ * 255.0f)), 0, 255)) : 0;
+        mR = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorR_ * 255.0f)), 0, 255)) : 0;
+
+        trigChanged = (leftP != lastSentLeft_) || (rightP != lastSentRight_) || forceAll || needInitPacket_;
+        lightChanged = (outR != lastLightR_) || (outG != lastLightG_) || (outB != lastLightB_) || forceAll || needInitPacket_;
+        motorChanged = useLegacyRumble && ((mL != lastMotorL_) || (mR != lastMotorR_) || mL > 0 || mR > 0 || forceAll);
+
+        // If we previously sent legacy rumble and now switched to USB HD audio, send one zero-rumble clear!
+        if (!useLegacyRumble && prevLegacyRumbleSent_) {
+            motorChanged = true;
+            mL = 0;
+            mR = 0;
+        }
+    }
+
+    if (!trigChanged && !lightChanged && !motorChanged) {
+        return true;
+    }
+
+    uint8_t buf[78]{};
+    uint8_t* p = nullptr;
+    DWORD writeLen = 0;
+
+    if (ct == ConnectionType::USB) {
+        buf[0] = 0x02;
+        p = &buf[1];
+        writeLen = (outputReportLen_ >= 48 && outputReportLen_ <= 64) ? outputReportLen_ : 48;
+    } else {
+        buf[0] = 0x31;
+        buf[1] = uint8_t((btSeq_++ << 4) | 0x02);
+        p = &buf[2];
+        writeLen = 78;
+    }
+
+    // valid_flag0:
+    // IMPORTANT: On USB with WASAPI 4ch HD Haptics active, DO NOT set 0x01/0x02 unless clearing legacy rumble,
+    // so DualSense voice-coil actuators play pure 48kHz stereo USB audio unimpeded!
+    uint8_t flag0 = 0;
+    uint8_t flag1 = 0;
+    uint8_t flag2 = 0;
+
+    if (useLegacyRumble) {
+        flag0 |= 0x03; // COMPATIBLE_VIBRATION | HAPTICS_SELECT
+        flag2 |= 0x02; // COMPATIBLE_VIBRATION2 (DualSense smooth VCA emulation)
+        p[2] = mR;
+        p[3] = mL;
+        prevLegacyRumbleSent_ = true;
+    } else if (prevLegacyRumbleSent_) {
+        // Clear legacy rumble once when transitioning to USB HD Audio
+        flag0 |= 0x03;
+        p[2] = 0;
+        p[3] = 0;
+        prevLegacyRumbleSent_ = false;
+    }
+
+    if (trigChanged) {
+        flag0 |= 0x04 | 0x08; // RIGHT_TRIGGER | LEFT_TRIGGER
+        EncodeTrigger(rightP, trigScale, &p[10]);
+        EncodeTrigger(leftP, trigScale, &p[21]);
+    }
+
+    if (needInitPacket_) {
+        // Ensure haptics power save is UNMUTED (0x00) and lightbar fadeout disabled (0x02)
+        flag1 |= 0x02 | 0x10; // POWER_SAVE | PLAYER_INDICATOR
+        p[9] = 0x00;          // Do NOT mute haptics or speaker
+        p[43] = 0x04;         // Single center Player LED (clean PS5 look)
+        flag2 |= 0x01;        // LIGHTBAR_SETUP_CONTROL_ENABLE
+        p[41] = 0x02;         // Disable default pulse fadeout
+    }
+
+    if (lightChanged) {
+        flag1 |= 0x04; // LIGHTBAR_CONTROL_ENABLE
+        p[44] = outR;
+        p[45] = outG;
+        p[46] = outB;
+    }
+
+    p[0] = flag0;
+    p[1] = flag1;
+    p[38] = flag2;
+
+    if (ct == ConnectionType::Bluetooth) {
+        uint32_t crc = ComputeBtCrc32(buf, 74);
+        buf[74] = uint8_t(crc & 0xFF);
+        buf[75] = uint8_t((crc >> 8) & 0xFF);
+        buf[76] = uint8_t((crc >> 16) & 0xFF);
+        buf[77] = uint8_t((crc >> 24) & 0xFF);
+    }
+
+    DWORD written = 0;
+    BOOL ok = WriteFile(hDev_, buf, writeLen, &written, nullptr);
+    if (!ok) {
+        CloseDevice();
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(stateMtx_);
+        if (trigChanged) {
+            lastSentLeft_ = leftP;
+            lastSentRight_ = rightP;
+        }
+        if (lightChanged) {
+            lastLightR_ = outR;
+            lastLightG_ = outG;
+            lastLightB_ = outB;
+        }
+        lastMotorL_ = mL;
+        lastMotorR_ = mR;
+        needInitPacket_ = false;
+    }
+    return true;
+}
+
+void DualSenseHid::WorkerLoop() {
+    auto lastProbe = std::chrono::steady_clock::now() - std::chrono::seconds(5);
+    while (running_.load()) {
+        if (hDev_ == INVALID_HANDLE_VALUE) {
+            auto now = std::chrono::steady_clock::now();
+            if (now - lastProbe >= std::chrono::milliseconds(1000)) {
+                lastProbe = now;
+                if (TryConnect()) {
+                    SendReport(true);
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            continue;
+        }
+
+        SendReport(false);
+        std::this_thread::sleep_for(std::chrono::milliseconds(16)); // ~60Hz smooth HID & lightbar updates
+    }
+}
+
+} // namespace s2ds
