@@ -45,6 +45,7 @@ std::once_flag g_loadOnce;
 HMODULE g_selfMod = nullptr;
 
 std::unique_ptr<s2ds::HapticsEngine> g_engine;
+std::atomic<s2ds::HapticsEngine*> g_enginePub{nullptr};
 std::unique_ptr<s2ds::IpcServer> g_ipc;
 HANDLE g_initThreadHandle = nullptr;
 std::atomic<bool> g_shuttingDown{false};
@@ -100,6 +101,7 @@ DWORD WINAPI InitThreadProc(LPVOID) {
     std::wstring cfgPath = GetModDir() + L"\\Sophie2DualSense\\Sophie2DualSense.json";
     g_engine = std::make_unique<s2ds::HapticsEngine>();
     g_engine->Start(cfgPath);
+    g_enginePub.store(g_engine.get(), std::memory_order_release);
 
     g_ipc = std::make_unique<s2ds::IpcServer>(*g_engine);
     g_ipc->Start();
@@ -127,12 +129,10 @@ DWORD WINAPI XInputGetState(DWORD dwUserIndex, void* pState) {
 
 DWORD WINAPI XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION_RAW* pVibration) {
     EnsureRealXInputLoaded();
-    if (pVibration && g_engine) {
-        g_engine->OnXInputRumble(pVibration->wLeftMotorSpeed, pVibration->wRightMotorSpeed);
-        auto cfg = g_engine->GetConfigStore().Get();
-        auto tel = g_engine->GetTelemetry();
-        if (cfg.enabled && cfg.suppressNativeXInputRumble &&
-            (tel.ds.conn != s2ds::ConnectionType::Disconnected || tel.ds.usbHdAudioActive)) {
+    s2ds::HapticsEngine* eng = g_enginePub.load(std::memory_order_acquire);
+    if (pVibration && eng) {
+        eng->OnXInputRumble(pVibration->wLeftMotorSpeed, pVibration->wRightMotorSpeed);
+        if (eng->ShouldSuppressNativeRumble()) {
             XINPUT_VIBRATION_RAW zero{0, 0};
             return pSetState ? pSetState(dwUserIndex, &zero) : ERROR_SUCCESS;
         }
@@ -200,6 +200,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
                 CloseHandle(g_initThreadHandle);
                 g_initThreadHandle = nullptr;
             }
+            g_enginePub.store(nullptr, std::memory_order_release);
             s2ds::UninstallGameHooks();
             if (g_ipc) { g_ipc->Stop(); g_ipc.reset(); }
             if (g_engine) { g_engine->Stop(); g_engine.reset(); }

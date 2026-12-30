@@ -156,9 +156,13 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
         OnWeatherChanged(WeatherType::Sunny);
     else if (seId == 1706)
         OnWeatherChanged(WeatherType::Cloudy);
-    else if (seId == 1707 || seId == 1160 || seId == 1161 || seId == 1374 ||
-             seId == 1638 || seId == 1639 || seId == 1642 || seId == 1643 || seId == 1646)
-        OnWeatherChanged(WeatherType::Rain);
+    else if (seId == 1707)
+        OnWeatherChanged(WeatherType::Rain); // Explicit weather change to Rain always applies
+    else if (seId == 1160 || seId == 1161 || seId == 1374 ||
+             seId == 1638 || seId == 1639 || seId == 1642 || seId == 1643 || seId == 1646) {
+        // Implicit rain cues must NOT downgrade an active Thunderstorm back to Rain!
+        if (weather_.load() != WeatherType::Thunder) OnWeatherChanged(WeatherType::Rain);
+    }
     else if (seId == 1708 || seId == 1162 || seId == 1616)
         OnWeatherChanged(WeatherType::Thunder);
     else if (seId == 1709 || seId == 1373 || seId == 1375 || (seId >= 1409 && seId <= 1420) ||
@@ -213,10 +217,16 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
     float finalGain = baseGain * cfg.categoryGain[cat] * std::clamp(volume, 0.15f, 1.35f);
 
     // Stereo footstep alternation (Left foot -> Left actuator, Right foot -> Right actuator!)
+    // SE_FOT_015_ADD_RAIN (1374) layers on top of the SAME step in rain — reuse the current foot's side without flipping!
     float finalPan = pan;
     if (cat == CAT_FOOTSTEP && cfg.enableStereoFootsteps) {
-        bool left = footLeftNext_.exchange(!footLeftNext_.load());
-        finalPan = left ? -0.72f : 0.72f;
+        if (seId == 1374) {
+            finalPan = lastFootPan_.load(std::memory_order_relaxed);
+        } else {
+            bool left = footLeftNext_.exchange(!footLeftNext_.load());
+            finalPan = left ? -0.72f : 0.72f;
+            lastFootPan_.store(finalPan, std::memory_order_relaxed);
+        }
     }
 
     synth_.TriggerPreset(preset, finalGain, finalPan);
@@ -418,6 +428,9 @@ void HapticsEngine::TickLoop() {
         hid_.SetHidRumble(eLow, eHigh);
 
         Config cfg = config_.Get();
+        bool suppress = cfg.enabled && cfg.suppressNativeXInputRumble &&
+                        (hid_.IsConnected() || hdActive);
+        suppressNativeCached_.store(suppress, std::memory_order_relaxed);
         UpdateContextOutputs(cfg);
 
         std::this_thread::sleep_for(std::chrono::milliseconds(16));

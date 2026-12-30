@@ -955,8 +955,8 @@ void HapticsSynth::RenderVoiceSample(Voice& v, float dt, float& sL, float& sR) {
     }
 }
 
-void HapticsSynth::RenderBlock(float* outSpk, float* outL, float* outR, int frames) {
-    constexpr float dt = 1.0f / SAMPLE_RATE;
+void HapticsSynth::RenderBlock(float* outSpk, float* outL, float* outR, int frames, float sampleRate) {
+    const float dt = 1.0f / std::max(8000.0f, sampleRate);
     const float master = masterGain_.load();
     const float spkMaster = speakerGain_.load();
     const float rain = rainIntensity_.load();
@@ -995,7 +995,7 @@ void HapticsSynth::RenderBlock(float* outSpk, float* outL, float* outR, int fram
         }
     }
 
-    constexpr float lpAlpha = kTwoPi * 105.0f * dt; // 105Hz crossover for BT low/high motor split
+    const float lpAlpha = std::clamp(kTwoPi * 105.0f * dt, 0.001f, 0.9f); // 105Hz crossover for BT low/high motor split
 
     for (int f = 0; f < frames; ++f) {
         float accL = 0.0f;
@@ -1233,7 +1233,7 @@ void HapticsSynth::AudioLoop() {
                                     tmpL.resize(avail);
                                     tmpR.resize(avail);
                                 }
-                                RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), int(avail));
+                                RenderBlock(tmpSpk.data(), tmpL.data(), tmpR.data(), int(avail), float(mixFmt->nSamplesPerSec));
 
                                 BYTE* dst = nullptr;
                                 if (FAILED(render->GetBuffer(avail, &dst))) break;

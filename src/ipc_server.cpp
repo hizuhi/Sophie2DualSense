@@ -93,15 +93,18 @@ IpcServer::~IpcServer() { Stop(); }
 
 void IpcServer::Start() {
     if (running_.exchange(true)) return;
+    stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     thread_ = std::thread(&IpcServer::ServerLoop, this);
 }
 
 void IpcServer::Stop() {
     if (!running_.exchange(false)) return;
-    // Wake blocking ConnectNamedPipe by briefly touching the pipe
-    HANDLE hWake = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (hWake != INVALID_HANDLE_VALUE) CloseHandle(hWake);
+    if (stopEvent_) SetEvent(static_cast<HANDLE>(stopEvent_));
     if (thread_.joinable()) thread_.join();
+    if (stopEvent_) {
+        CloseHandle(static_cast<HANDLE>(stopEvent_));
+        stopEvent_ = nullptr;
+    }
 }
 
 std::string IpcServer::BuildPollJson(uint64_t afterSeq, bool includeConfig) {
@@ -284,10 +287,30 @@ std::string IpcServer::HandleCommand(const std::string& line) {
 }
 
 void IpcServer::ServerLoop() {
+    HANDLE hIoEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE hStop = static_cast<HANDLE>(stopEvent_);
+    if (!hIoEvent || !hStop) {
+        if (hIoEvent) CloseHandle(hIoEvent);
+        return;
+    }
+
+    auto waitOv = [&](HANDLE hPipe, OVERLAPPED& ov, DWORD* outBytes) -> bool {
+        HANDLE handles[2] = { ov.hEvent, hStop };
+        DWORD wr = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+        if (wr == WAIT_OBJECT_0) {
+            DWORD dummy = 0;
+            return GetOverlappedResult(hPipe, &ov, outBytes ? outBytes : &dummy, FALSE) != FALSE;
+        }
+        CancelIoEx(hPipe, &ov);
+        DWORD dummy = 0;
+        GetOverlappedResult(hPipe, &ov, &dummy, TRUE);
+        return false;
+    };
+
     while (running_.load()) {
         HANDLE hPipe = CreateNamedPipeW(
             kPipeName,
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
             4,
             65536,
@@ -296,11 +319,26 @@ void IpcServer::ServerLoop() {
             nullptr
         );
         if (hPipe == INVALID_HANDLE_VALUE) {
-            Sleep(500);
+            if (WaitForSingleObject(hStop, 500) == WAIT_OBJECT_0) break;
             continue;
         }
 
-        BOOL connected = ConnectNamedPipe(hPipe, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
+        OVERLAPPED ovConn{};
+        ovConn.hEvent = hIoEvent;
+        ResetEvent(hIoEvent);
+
+        bool connected = false;
+        if (ConnectNamedPipe(hPipe, &ovConn)) {
+            connected = true;
+        } else {
+            DWORD err = GetLastError();
+            if (err == ERROR_PIPE_CONNECTED) {
+                connected = true;
+            } else if (err == ERROR_IO_PENDING) {
+                connected = waitOv(hPipe, ovConn, nullptr);
+            }
+        }
+
         if (!running_.load()) {
             CloseHandle(hPipe);
             break;
@@ -310,9 +348,20 @@ void IpcServer::ServerLoop() {
             std::string recvBuf;
             char chunk[4096];
             while (running_.load()) {
+                OVERLAPPED ovRead{};
+                ovRead.hEvent = hIoEvent;
+                ResetEvent(hIoEvent);
                 DWORD bytesRead = 0;
-                BOOL ok = ReadFile(hPipe, chunk, sizeof(chunk), &bytesRead, nullptr);
-                if (!ok || bytesRead == 0) break;
+                BOOL ok = ReadFile(hPipe, chunk, sizeof(chunk), &bytesRead, &ovRead);
+                if (!ok) {
+                    DWORD err = GetLastError();
+                    if (err == ERROR_IO_PENDING) {
+                        if (!waitOv(hPipe, ovRead, &bytesRead)) break;
+                    } else {
+                        break;
+                    }
+                }
+                if (bytesRead == 0) break;
                 recvBuf.append(chunk, bytesRead);
 
                 size_t nl = 0;
@@ -324,18 +373,29 @@ void IpcServer::ServerLoop() {
 
                     std::string resp = HandleCommand(line);
                     resp.push_back('\n');
+
+                    OVERLAPPED ovWrite{};
+                    ovWrite.hEvent = hIoEvent;
+                    ResetEvent(hIoEvent);
                     DWORD written = 0;
-                    if (!WriteFile(hPipe, resp.data(), DWORD(resp.size()), &written, nullptr)) {
-                        goto disconnect;
+                    BOOL wok = WriteFile(hPipe, resp.data(), DWORD(resp.size()), &written, &ovWrite);
+                    if (!wok) {
+                        DWORD werr = GetLastError();
+                        if (werr == ERROR_IO_PENDING) {
+                            if (!waitOv(hPipe, ovWrite, &written)) goto disconnect;
+                        } else {
+                            goto disconnect;
+                        }
                     }
                 }
             }
         }
 disconnect:
-        FlushFileBuffers(hPipe);
         DisconnectNamedPipe(hPipe);
         CloseHandle(hPipe);
     }
+
+    CloseHandle(hIoEvent);
 }
 
 } // namespace s2ds

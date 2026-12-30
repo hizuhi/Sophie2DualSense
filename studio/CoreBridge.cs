@@ -62,6 +62,7 @@ public sealed class CoreBridge : IDisposable
     private bool _offlineStarted;
     private bool _hidRelayStarted;
     private ulong _lastSeq;
+    private long _lastPipeAttemptTick;
     private readonly object _lock = new();
 
     [StructLayout(LayoutKind.Sequential)]
@@ -158,10 +159,13 @@ public sealed class CoreBridge : IDisposable
     {
         if (_pipe != null && _pipe.IsConnected) return true;
         DisconnectPipe();
+        long now = Environment.TickCount64;
+        if (now - _lastPipeAttemptTick < 750) return false;
+        _lastPipeAttemptTick = now;
         try
         {
             var p = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
-            p.Connect(30);
+            p.Connect(10);
             StopOfflineIfRunning();
             _pipe = p;
             _reader = new StreamReader(p, Encoding.UTF8, false, 4096, true);

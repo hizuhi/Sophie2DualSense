@@ -32,6 +32,7 @@ def classify(idx, name):
             return ("CAT_NONE", "HP_NONE", 0.0)
         if "_RELEASE" in name: return ("CAT_NONE", "HP_NONE", 0.0)
         if "SLIDE_" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SLIDE", 0.46)
+        if "ADD_RAIN" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WATER", 0.22)
         if "WATER" in name or "RAIN" in name: return ("CAT_FOOTSTEP", "HP_FOOT_WATER", 0.48)
         if "SNOW" in name or "ICE" in name: return ("CAT_FOOTSTEP", "HP_FOOT_SNOW", 0.45)
         if "GRASS" in name or "CARPET" in name: return ("CAT_FOOTSTEP", "HP_FOOT_GRASS", 0.32)

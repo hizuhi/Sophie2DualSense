@@ -21,6 +21,7 @@ private:
 
     HapticsEngine& engine_;
     std::atomic<bool> running_{false};
+    void* stopEvent_ = nullptr; // Win32 HANDLE for instant overlapped shutdown
     std::thread thread_;
 };
 

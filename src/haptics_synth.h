@@ -55,7 +55,7 @@ private:
     };
 
     void AudioLoop();
-    void RenderBlock(float* outSpk, float* outL, float* outR, int frames);
+    void RenderBlock(float* outSpk, float* outL, float* outR, int frames, float sampleRate = SAMPLE_RATE);
     static void RenderVoiceSample(Voice& v, float dt, float& sL, float& sR);
     static float RenderSpeakerSample(Voice& v, float dt);
     static float PresetDuration(HapticPreset p);

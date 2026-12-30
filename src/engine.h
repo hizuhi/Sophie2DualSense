@@ -84,6 +84,8 @@ public:
     void TestTriggerOverride(const TriggerProfile& left, const TriggerProfile& right, float durationSec = 4.0f);
     void TestLightbarFlash(uint8_t r, uint8_t g, uint8_t b, float durationSec = 1.0f);
 
+    bool ShouldSuppressNativeRumble() const { return suppressNativeCached_.load(std::memory_order_relaxed); }
+
     EngineTelemetry GetTelemetry() const;
     std::deque<LoggedEvent> PopNewEvents(uint64_t afterSeq, size_t maxCount = 64) const;
 
@@ -108,6 +110,8 @@ private:
 
     // Footstep L/R alternation & SE dedup cooldowns
     std::atomic<bool> footLeftNext_{true};
+    std::atomic<float> lastFootPan_{-0.72f};
+    std::atomic<bool> suppressNativeCached_{false};
     std::mutex cdMtx_;
     uint64_t lastSeMs_[SE_TABLE_COUNT]{};
 

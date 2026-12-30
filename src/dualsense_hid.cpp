@@ -471,8 +471,8 @@ bool DualSenseHid::SendReport(bool forceAll) {
     }
 
     if (lightChanged) {
-        flag1 |= 0x04 | 0x20; // LIGHTBAR_CONTROL_ENABLE | LED_BRIGHTNESS_CONTROL_ENABLE
-        p[42] = 0x00;         // Full LED brightness (0x00=High, 0x01=Med, 0x02=Low)
+        flag1 |= 0x04;        // LIGHTBAR_CONTROL_ENABLE (strict hid-playstation.c bitmask)
+        p[42] = 0x00;         // Full LED brightness (0x00=High)
         p[44] = outR;
         p[45] = outG;
         p[46] = outB;
