@@ -53,7 +53,7 @@ flowchart LR
 
 ## 快速安装 · Quick Install
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.0.1-win-x64.zip`。
+1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.0.2-win-x64.zip`。
 2. 解压到《苏菲的炼金工坊2》游戏根目录（与 `Atelier_Sophie_2.exe` 同级），确保目录结构如下：
    ```text
    Atelier Sophie 2/

@@ -91,6 +91,8 @@ private:
     TriggerProfile lastSentLeft_{};
     TriggerProfile lastSentRight_{};
     float triggerScale_ = 0.8f;
+    float lastSentTrigScale_ = -1.0f;
+    uint32_t keepAliveTicks_ = 0;
 
     float curR_ = 90.0f, curG_ = 180.0f, curB_ = 255.0f;
     float dstR_ = 90.0f, dstG_ = 180.0f, dstB_ = 255.0f;

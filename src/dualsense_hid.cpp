@@ -343,8 +343,15 @@ bool DualSenseHid::SendReport(bool forceAll) {
         mL = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorL_ * 255.0f)), 0, 255)) : 0;
         mR = useLegacyRumble ? uint8_t(std::clamp(int(std::round(hidMotorR_ * 255.0f)), 0, 255)) : 0;
 
-        trigChanged = (leftP != lastSentLeft_) || (rightP != lastSentRight_) || forceAll || needInitPacket_;
-        lightChanged = (outR != lastLightR_) || (outG != lastLightG_) || (outB != lastLightB_) || forceAll || needInitPacket_;
+        bool scaleChanged = std::abs(trigScale - lastSentTrigScale_) > 0.005f;
+        bool hasActiveTrig = (leftP.mode != TriggerMode::Off || rightP.mode != TriggerMode::Off) && trigScale > 0.01f;
+        bool periodicRefresh = (++keepAliveTicks_ >= 15); // ~240ms keepalive against Steam Input HID resets
+        if (periodicRefresh) keepAliveTicks_ = 0;
+
+        trigChanged = (leftP != lastSentLeft_) || (rightP != lastSentRight_) || scaleChanged ||
+                      (periodicRefresh && hasActiveTrig) || forceAll || needInitPacket_;
+        lightChanged = (outR != lastLightR_) || (outG != lastLightG_) || (outB != lastLightB_) ||
+                       (periodicRefresh && (outR > 0 || outG > 0 || outB > 0)) || forceAll || needInitPacket_;
         motorChanged = useLegacyRumble && ((mL != lastMotorL_) || (mR != lastMotorR_) || mL > 0 || mR > 0 || forceAll);
 
         // If we previously sent legacy rumble and now switched to USB HD audio, send one zero-rumble clear!
@@ -441,6 +448,7 @@ bool DualSenseHid::SendReport(bool forceAll) {
         if (trigChanged) {
             lastSentLeft_ = leftP;
             lastSentRight_ = rightP;
+            lastSentTrigScale_ = trigScale;
         }
         if (lightChanged) {
             lastLightR_ = outR;

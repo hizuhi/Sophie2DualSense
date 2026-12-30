@@ -165,7 +165,7 @@ static float compensateSeMasterVol(float rawVol) {
             vol = rawVol / seMaster;
         }
     }
-    return std::clamp(vol, 0.60f, 1.25f);
+    return std::clamp(vol, 0.40f, 1.25f);
 }
 
 // ---- Detours ----

@@ -338,8 +338,8 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
         switch (m) {
             case GameMode::Field:
                 if (cfg.triggerFieldSprint) {
-                    // Subtle smooth spring on R2 for sprinting / dash feel
-                    right = TriggerProfile{TriggerMode::Continuous, 55, 75, 0, 0};
+                    // Noticeable yet comfortable spring feel on R2 when sprinting across the field
+                    right = TriggerProfile{TriggerMode::Continuous, 35, 110, 0, 0};
                 }
                 break;
 

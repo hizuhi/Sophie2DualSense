@@ -49,7 +49,7 @@ struct Config {
         1.00f, // CAT_COMBAT_SKILL
         0.95f, // CAT_ALCHEMY
         0.90f, // CAT_GATHERING
-        0.75f, // CAT_FOOTSTEP (crisp terrain footsteps, stereo L/R)
+        0.50f, // CAT_FOOTSTEP (crisp subtle terrain micro-haptics, ~1/3 of swings)
         0.65f, // CAT_WEATHER
         0.45f, // CAT_UI (crisp whisper-light clicks)
         0.90f  // CAT_EVENT
