@@ -65,11 +65,12 @@ std::string ConfigStore::ToJson() const {
     os << "  \"speakerVolume\": " << cfg_.speakerVolume << ",\n";
     os << "  \"cameraQuakeGain\": " << cfg_.cameraQuakeGain << ",\n";
     os << "  \"nativeRumbleGain\": " << cfg_.nativeRumbleGain << ",\n";
-    os << "  \"triggerFieldSprint\": " << (cfg_.triggerFieldSprint ? "true" : "false") << ",\n";
-    os << "  \"triggerSlingshotBow\": " << (cfg_.triggerSlingshotBow ? "true" : "false") << ",\n";
-    os << "  \"triggerFishingTension\": " << (cfg_.triggerFishingTension ? "true" : "false") << ",\n";
+    os << "  \"triggerFieldCameraZoom\": " << (cfg_.triggerFieldCameraZoom ? "true" : "false") << ",\n";
+    os << "  \"triggerPhotoZoom\": " << (cfg_.triggerPhotoZoom ? "true" : "false") << ",\n";
     os << "  \"triggerAlchemyDetent\": " << (cfg_.triggerAlchemyDetent ? "true" : "false") << ",\n";
-    os << "  \"triggerBattleGuard\": " << (cfg_.triggerBattleGuard ? "true" : "false") << ",\n";
+    os << "  \"triggerBattleDualTrigger\": " << (cfg_.triggerBattleDualTrigger ? "true" : "false") << ",\n";
+    os << "  \"triggerBattleDgOnly\": " << (cfg_.triggerBattleDgOnly ? "true" : "false") << ",\n";
+    os << "  \"triggerCustomMinigameR2\": " << (cfg_.triggerCustomMinigameR2 ? "true" : "false") << ",\n";
     os << "  \"lightbarDynamic\": " << (cfg_.lightbarDynamic ? "true" : "false") << ",\n";
     os << "  \"customLightbarR\": " << int(cfg_.customLightbarR) << ",\n";
     os << "  \"customLightbarG\": " << int(cfg_.customLightbarG) << ",\n";
@@ -166,11 +167,12 @@ bool ConfigStore::ApplyJsonPatch(const std::string& json) {
     if (extractFloat(json, "cameraQuakeGain", cfg_.cameraQuakeGain)) cfg_.cameraQuakeGain = clampf(cfg_.cameraQuakeGain, 0.0f, 2.0f);
     if (extractFloat(json, "nativeRumbleGain", cfg_.nativeRumbleGain)) cfg_.nativeRumbleGain = clampf(cfg_.nativeRumbleGain, 0.0f, 2.0f);
 
-    extractBool(json, "triggerFieldSprint", cfg_.triggerFieldSprint);
-    extractBool(json, "triggerSlingshotBow", cfg_.triggerSlingshotBow);
-    extractBool(json, "triggerFishingTension", cfg_.triggerFishingTension);
+    extractBool(json, "triggerFieldCameraZoom", cfg_.triggerFieldCameraZoom);
+    extractBool(json, "triggerPhotoZoom", cfg_.triggerPhotoZoom);
     extractBool(json, "triggerAlchemyDetent", cfg_.triggerAlchemyDetent);
-    extractBool(json, "triggerBattleGuard", cfg_.triggerBattleGuard);
+    extractBool(json, "triggerBattleDualTrigger", cfg_.triggerBattleDualTrigger);
+    extractBool(json, "triggerBattleDgOnly", cfg_.triggerBattleDgOnly);
+    extractBool(json, "triggerCustomMinigameR2", cfg_.triggerCustomMinigameR2);
 
     extractBool(json, "lightbarDynamic", cfg_.lightbarDynamic);
     int iv = 0;

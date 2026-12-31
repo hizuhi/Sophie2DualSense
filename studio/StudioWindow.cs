@@ -57,8 +57,8 @@ public sealed class StudioWindow : Window
     private readonly TextBlock[] _catLabels = new TextBlock[9];
 
     // Tab 2: Adaptive Triggers & Lightbar
-    private CheckBox _chkTrigEnable = null!, _chkTrigField = null!, _chkTrigSlingshot = null!;
-    private CheckBox _chkTrigFishing = null!, _chkTrigAlchemy = null!, _chkTrigBattle = null!;
+    private CheckBox _chkTrigEnable = null!, _chkTrigFieldZoom = null!, _chkTrigPhotoZoom = null!;
+    private CheckBox _chkTrigAlchemy = null!, _chkTrigBattle = null!, _chkTrigBattleDgOnly = null!, _chkTrigCustomMinigame = null!;
     private CheckBox _chkLightEnable = null!, _chkLightDynamic = null!;
     private Slider _sldLightBright = null!, _sldLightR = null!, _sldLightG = null!, _sldLightB = null!;
     private TextBlock _txtLightBright = null!;
@@ -361,26 +361,29 @@ public sealed class StudioWindow : Window
         var sp = new StackPanel { Margin = new Thickness(0, 8, 6, 0) };
 
         var trigSp = new StackPanel();
-        trigSp.Children.Add(new TextBlock { Text = "自适应扳机场景联动 (L2 / R2)", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = AccentCyan, Margin = new Thickness(0, 0, 0, 8) });
+        trigSp.Children.Add(new TextBlock { Text = "自适应扳机场景联动 (L2 / R2 · 严格贴合游戏原生/Steam Input 键位)", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = AccentCyan, Margin = new Thickness(0, 0, 0, 6) });
+        trigSp.Children.Add(new TextBlock { Text = "说明：奔跑为 R1、大采集小游戏为左摇杆+确认键，默认不给无绑定扳机加假阻力；所有同类操作保持左右对称。", Foreground = TextMuted, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6) });
         _chkTrigEnable = MakeCheck("启用自适应扳机总开关");
         trigSp.Children.Add(_chkTrigEnable);
         var ug = new UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 10) };
-        _chkTrigField     = MakeCheck("野外疾跑轻量弹簧阻力 (R2)");
-        _chkTrigSlingshot = MakeCheck("弹弓瞄准弹性拉弦阻力 (R2 Bow)");
-        _chkTrigFishing   = MakeCheck("钓鱼拉扯震动张力 (R2 Vibration)");
-        _chkTrigAlchemy   = MakeCheck("炼金调合面板咔哒微阻 (L2 / R2)");
-        _chkTrigBattle    = MakeCheck("战斗盾牌防御阻力墙 (L2 Guard)");
-        ug.Children.Add(_chkTrigField); ug.Children.Add(_chkTrigSlingshot); ug.Children.Add(_chkTrigFishing);
-        ug.Children.Add(_chkTrigAlchemy); ug.Children.Add(_chkTrigBattle);
+        _chkTrigFieldZoom      = MakeCheck("原野镜头变焦对称阻尼 (L2/R2 · 默认关)", false);
+        _chkTrigPhotoZoom      = MakeCheck("拍照模式相机变焦环阻尼 (L2/R2 对称)", true);
+        _chkTrigAlchemy        = MakeCheck("炼金调合微动段落 (L2/R2 对称 · 防误触投料)", true);
+        _chkTrigBattle         = MakeCheck("战斗双重触发保险扳机 (L2 Dual Trigger · R2 关)", true);
+        _chkTrigBattleDgOnly   = MakeCheck("仅 DG 满 100% 时上膛 L2（战斗平时双扳机全松）", false);
+        _chkTrigCustomMinigame = MakeCheck("自定义改键兼容：大采集小游戏启用 R2 特效", false);
+        ug.Children.Add(_chkTrigFieldZoom); ug.Children.Add(_chkTrigPhotoZoom);
+        ug.Children.Add(_chkTrigAlchemy);   ug.Children.Add(_chkTrigBattle);
+        ug.Children.Add(_chkTrigBattleDgOnly); ug.Children.Add(_chkTrigCustomMinigame);
         trigSp.Children.Add(ug);
 
         trigSp.Children.Add(new TextBlock { Text = "立即试拉扳机手感（持续 4 秒，按手柄 L2 / R2 体验）：", Foreground = TextMuted, FontSize = 12, Margin = new Thickness(0, 4, 0, 4) });
         var wp = new WrapPanel();
-        wp.Children.Add(MakeButton("弹弓弹性拉弦 (R2)", false, (_, _) => _bridge.TestTrigger(0,0,0,0,0, 3,2,7,6,5, 4.0f)));
-        wp.Children.Add(MakeButton("钓鱼鱼线拉扯震动 (R2)", false, (_, _) => _bridge.TestTrigger(0,0,0,0,0, 5,1,6,28,0, 4.0f)));
-        wp.Children.Add(MakeButton("战斗防御盾牌墙 (L2)", false, (_, _) => _bridge.TestTrigger(2,40,130,195,0, 0,0,0,0,0, 4.0f)));
-        wp.Children.Add(MakeButton("炼金面板清脆咔哒 (L2+R2)", false, (_, _) => _bridge.TestTrigger(2,35,90,100,0, 2,35,90,100,0, 4.0f)));
-        wp.Children.Add(MakeButton("野外疾跑轻弹簧 (R2)", false, (_, _) => _bridge.TestTrigger(0,0,0,0,0, 1,55,80,0,0, 4.0f)));
+        wp.Children.Add(MakeButton("战斗双重触发保险 (L2)", false, (_, _) => _bridge.TestTrigger(2,55,118,135,0, 0,0,0,0,0, 4.0f)));
+        wp.Children.Add(MakeButton("DG 满槽上膛强段 (L2)", false, (_, _) => _bridge.TestTrigger(2,40,132,215,0, 0,0,0,0,0, 4.0f)));
+        wp.Children.Add(MakeButton("炼金调合对称咔哒 (L2+R2)", false, (_, _) => _bridge.TestTrigger(2,42,96,105,0, 2,42,96,105,0, 4.0f)));
+        wp.Children.Add(MakeButton("相机变焦对称阻尼 (L2+R2)", false, (_, _) => _bridge.TestTrigger(4,1,4,0,0, 4,1,4,0,0, 4.0f)));
+        wp.Children.Add(MakeButton("自定义弹弓弹性拉弦 (R2)", false, (_, _) => _bridge.TestTrigger(0,0,0,0,0, 3,2,7,6,5, 4.0f)));
         wp.Children.Add(MakeButton("释放所有扳机阻力", true, (_, _) => _bridge.TestTrigger(0,0,0,0,0, 0,0,0,0,0, 0.5f)));
         trigSp.Children.Add(wp);
         sp.Children.Add(MakeCard(trigSp));
@@ -415,7 +418,9 @@ public sealed class StudioWindow : Window
         simWp.Children.Add(MakeButton("模拟雷暴紫闪", false, (_, _) => _bridge.SimulateSe(1708)));
         simWp.Children.Add(MakeButton("模拟雪地冰青", false, (_, _) => _bridge.SimulateSe(1709)));
         simWp.Children.Add(MakeButton("模拟炼金琥珀", false, (_, _) => _bridge.SimulateMode(4)));
+        simWp.Children.Add(MakeButton("模拟拍照冰白", false, (_, _) => _bridge.SimulateMode(12)));
         simWp.Children.Add(MakeButton("模拟战斗绯红", false, (_, _) => _bridge.SimulateMode(3)));
+        simWp.Children.Add(MakeButton("模拟 DG 100% 上膛", false, (_, _) => _bridge.SimulateSe(1117)));
         simWp.Children.Add(MakeButton("试闪品红灯条", true, (_, _) => _bridge.TestLightbar(255, 60, 230, 1.8f)));
         simWp.Children.Add(MakeButton("试听扬声器炼金钟声", true, (_, _) => _bridge.TestPreset(FindPreset("HP_MIX_GREAT_SUCCESS"), 0.95f, 0f)));
         lightSp.Children.Add(simWp);
@@ -632,7 +637,7 @@ public sealed class StudioWindow : Window
             _hdAudioText.Text = "HID 双马达回退模式";
         }
 
-        _modeText.Text = st.ModeName;
+        _modeText.Text = (st.ModeName == "Battle" && st.DgArmed) ? "Battle (DG满槽上膛)" : st.ModeName;
         _weatherText.Text = st.WeatherName;
         _eventCountText.Text = st.TotalEvents.ToString();
         _meterL.Value = Math.Clamp(st.EnvL, 0f, 1f);
@@ -693,11 +698,12 @@ public sealed class StudioWindow : Window
             _sldNative.Value = cfg["nativeRumbleGain"]?.GetValue<double>() ?? 0.70;
 
             _chkTrigEnable.IsChecked = cfg["enableAdaptiveTriggers"]?.GetValue<bool>() ?? true;
-            _chkTrigField.IsChecked = cfg["triggerFieldSprint"]?.GetValue<bool>() ?? true;
-            _chkTrigSlingshot.IsChecked = cfg["triggerSlingshotBow"]?.GetValue<bool>() ?? true;
-            _chkTrigFishing.IsChecked = cfg["triggerFishingTension"]?.GetValue<bool>() ?? true;
+            _chkTrigFieldZoom.IsChecked = cfg["triggerFieldCameraZoom"]?.GetValue<bool>() ?? false;
+            _chkTrigPhotoZoom.IsChecked = cfg["triggerPhotoZoom"]?.GetValue<bool>() ?? true;
             _chkTrigAlchemy.IsChecked = cfg["triggerAlchemyDetent"]?.GetValue<bool>() ?? true;
-            _chkTrigBattle.IsChecked = cfg["triggerBattleGuard"]?.GetValue<bool>() ?? true;
+            _chkTrigBattle.IsChecked = cfg["triggerBattleDualTrigger"]?.GetValue<bool>() ?? true;
+            _chkTrigBattleDgOnly.IsChecked = cfg["triggerBattleDgOnly"]?.GetValue<bool>() ?? false;
+            _chkTrigCustomMinigame.IsChecked = cfg["triggerCustomMinigameR2"]?.GetValue<bool>() ?? false;
 
             _chkLightEnable.IsChecked = cfg["enableLightbar"]?.GetValue<bool>() ?? true;
             _chkLightDynamic.IsChecked = cfg["lightbarDynamic"]?.GetValue<bool>() ?? true;
@@ -758,11 +764,12 @@ public sealed class StudioWindow : Window
             ["lightbarBrightness"] = Math.Round(_sldLightBright.Value, 3),
             ["cameraQuakeGain"] = Math.Round(_sldQuake.Value, 3),
             ["nativeRumbleGain"] = Math.Round(_sldNative.Value, 3),
-            ["triggerFieldSprint"] = _chkTrigField.IsChecked == true,
-            ["triggerSlingshotBow"] = _chkTrigSlingshot.IsChecked == true,
-            ["triggerFishingTension"] = _chkTrigFishing.IsChecked == true,
+            ["triggerFieldCameraZoom"] = _chkTrigFieldZoom.IsChecked == true,
+            ["triggerPhotoZoom"] = _chkTrigPhotoZoom.IsChecked == true,
             ["triggerAlchemyDetent"] = _chkTrigAlchemy.IsChecked == true,
-            ["triggerBattleGuard"] = _chkTrigBattle.IsChecked == true,
+            ["triggerBattleDualTrigger"] = _chkTrigBattle.IsChecked == true,
+            ["triggerBattleDgOnly"] = _chkTrigBattleDgOnly.IsChecked == true,
+            ["triggerCustomMinigameR2"] = _chkTrigCustomMinigame.IsChecked == true,
             ["lightbarDynamic"] = _chkLightDynamic.IsChecked == true,
             ["customLightbarR"] = (int)Math.Round(_sldLightR.Value),
             ["customLightbarG"] = (int)Math.Round(_sldLightG.Value),
@@ -794,8 +801,9 @@ public sealed class StudioWindow : Window
             ["enableSpeaker"] = true, ["enableWeatherAmbience"] = true, ["enableStereoFootsteps"] = true, ["debugLogEvents"] = false,
             ["masterGain"] = 0.85, ["speakerVolume"] = 0.65, ["triggerStrength"] = 0.80, ["lightbarBrightness"] = 0.85,
             ["cameraQuakeGain"] = 0.75, ["nativeRumbleGain"] = 0.70,
-            ["triggerFieldSprint"] = true, ["triggerSlingshotBow"] = true, ["triggerFishingTension"] = true,
-            ["triggerAlchemyDetent"] = true, ["triggerBattleGuard"] = true,
+            ["triggerFieldCameraZoom"] = false, ["triggerPhotoZoom"] = true,
+            ["triggerAlchemyDetent"] = true, ["triggerBattleDualTrigger"] = true,
+            ["triggerBattleDgOnly"] = false, ["triggerCustomMinigameR2"] = false,
             ["lightbarDynamic"] = true, ["customLightbarR"] = 90, ["customLightbarG"] = 180, ["customLightbarB"] = 255,
             ["categoryEnabled"] = new JsonArray { false, true, true, true, true, true, true, true, true },
             ["categoryGain"] = new JsonArray { 0.0, 1.0, 1.0, 0.95, 0.90, 0.50, 0.65, 0.45, 0.90 }

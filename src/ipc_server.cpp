@@ -121,6 +121,7 @@ std::string IpcServer::BuildPollJson(uint64_t afterSeq, bool includeConfig) {
     os << ",\"hdAudio\":" << (t.ds.usbHdAudioActive ? "true" : "false");
     os << ",\"endpoint\":\"" << jsonEscape(wideToUtf8(t.audioEndpoint)) << "\"";
     os << ",\"hooksActive\":" << (t.hooksActive ? "true" : "false");
+    os << ",\"dgArmed\":" << (t.dualGaugeArmed ? "true" : "false");
     os << ",\"mode\":" << int(t.mode);
     os << ",\"modeName\":\"" << HapticsEngine::GameModeName(t.mode) << "\"";
     os << ",\"weather\":" << int(t.weather);
@@ -277,7 +278,7 @@ std::string IpcServer::HandleCommand(const std::string& line) {
     if (cmd == "simulate_mode") {
         int64_t m = 0;
         getJsonInt(line, "mode", m);
-        if (m >= 0 && m <= int(GameMode::Cutscene)) {
+        if (m >= 0 && m <= int(GameMode::PhotoMode)) {
             engine_.OnModeChanged(static_cast<GameMode>(m), "StudioSim");
         }
         return "{\"ok\":true}";

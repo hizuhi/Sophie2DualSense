@@ -77,7 +77,7 @@ __declspec(dllexport) void s2ds_simulate_se(int seId) {
 __declspec(dllexport) void s2ds_simulate_mode(int mode) {
     std::lock_guard<std::mutex> lk(g_apiMtx);
     if (!g_engine) return;
-    if (mode >= 0 && mode <= int(s2ds::GameMode::Cutscene)) {
+    if (mode >= 0 && mode <= int(s2ds::GameMode::PhotoMode)) {
         g_engine->OnModeChanged(static_cast<s2ds::GameMode>(mode), "OfflineSim");
     }
 }

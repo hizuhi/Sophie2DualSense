@@ -14,12 +14,12 @@
 不同于直接采集系统混音的音频转震动工具，**Sophie 2 DualSense** 通过轻量级 `XINPUT1_3.dll` 代理直接捕获游戏引擎内部事件，**天然与 BGM 及角色语音物理隔离（零误触）**，将 650+ 具名游戏事件、镜头震动与实时场景状态精准映射为 PS5 独占级触觉体验：
 
 - **真 4 声道 48kHz WASAPI HD 触觉 + 手柄内置扬声器（USB 有线）**：Ch 2/3 内置 32 复音程序化 HD 触觉合成器直驱 DualSense 左右握把音圈；**Ch 0/1 内置 PS5 风格手柄扬声器微音效合成**（炼金玻璃音/大成功和弦、破盾玻璃碎裂、暴击/格挡金属音、采水晶、开宝箱、钓鱼咬钩、切换天气风铃等，可在面板独立开关与调音量），蓝牙无线自动无缝回退至 `0x31 + CRC32` 双马达震动。
-- **全场景自适应扳机（L2 / R2）**：
-  - **弹弓瞄准** (`FMMinigameAiming`)：R2 真实弹性拉弦与松手回弹（DualSense `Bow 0x22` 模式）
-  - **钓鱼小游戏** (`FMMinigameFishing`)：R2 鱼线拉扯震动张力，咬钩瞬时加重（`Vibration 0x26` 模式）
-  - **炼金调合** (`GameModeMix`)：L2 / R2 清脆玻璃面板咔哒微阻（`SectionClick 0x02` 模式）
-  - **战斗防御** (`GameModeBattle`)：L2 盾牌阻力墙 + R2 渐进阻尼
-  - **野外探索 & 采集工具** (`FMStateNormal` / `Sickle` / `Hammer`)：R2 疾跑轻弹簧与工具挥动触发点
+- **全场景自适应扳机（L2 / R2 · 严格贴合游戏官方/Steam Input 键位）**：
+  - **原野探索** (`FMStateNormal`)：默认双边零阻力（奔跑为 `R1`，彻底告别左右不对称）；可在面板按需开启**左右对称的镜头变焦阻尼**（`L2` 拉远 / `R2` 拉近）
+  - **拍照模式** (`FMStatePhotoMode`)：`L2 / R2` 左右对称平滑相机变焦环阻尼（`FeedbackRamp 0x21`）+ 冰白灯条
+  - **炼金调合** (`GameModeMix`)：`L2 / R2` 左右对称轻脆微动段落（`SectionClick 0x02`），契合角色切换/查看特性/触媒翻转，并顺带给 `R2` 随意投料防误触门槛
+  - **战斗双重触发** (`GameModeBattle`)：`R2` 彻底关闭；`L2` 为 **Dual Trigger 必杀技保险扳机**，当 DG 量表达到 100%（`SE_BSY_008_DGMAX`）时自动上膛强化段落感并闪耀品红金光（面板亦支持「仅 DG 满 100% 上膛」模式）
+  - **大采集小游戏** (`Slingshot` / `Fishing` / `Hammer` / `Sickle`)：默认关闭假 R2 阻力，聚焦握把 HD 触觉与扬声器音效；若玩家在 Steam Input 自定义将采集映射至 R2，亦可在面板手动开启专属扳机特效
 - **650+ 具名事件手工编排触觉**：
   - **炼金调合 (`SE_MIX_*`)**：放置面板咔哒、旋转微触、连结加成左右扫掠晶振、效果升级、大锅搅拌冒泡、协力技能、炼金大成功爆发
   - **战斗打击与大招 (`SE_BAL_*` / `SE_BEN_*` / `SE_BSY_*` / `SE_BSP_*` / `SE_BCH_*`)**：轻/中/重/暴击双段冲击、盾牌格挡/援护防御、**护盾破碎 `Aura Break` 玻璃碎裂+冲击波**、火/冰/雷/风/治愈差异元素纹理、双人联手、全角色双重触发大招、击掌 High Five
@@ -53,7 +53,7 @@ flowchart LR
 
 ## 快速安装 · Quick Install
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.1.1-win-x64.zip`。
+1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.2.0-win-x64.zip`。
 2. 解压到《苏菲的炼金工坊2》游戏根目录（与 `Atelier_Sophie_2.exe` 同级），确保目录结构如下：
    ```text
    Atelier Sophie 2/

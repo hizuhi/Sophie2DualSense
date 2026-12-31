@@ -28,6 +28,7 @@ public sealed class StudioTelemetry
 {
     public bool GameConnected { get; set; }
     public bool HooksActive { get; set; }
+    public bool DgArmed { get; set; }
     public int Conn { get; set; }          // 0=Disconnected, 1=USB, 2=Bluetooth
     public bool HidRelayed { get; set; }   // True when Studio relays HID (Steam Input cloaking bypass)
     public bool IsEdge { get; set; }
@@ -108,7 +109,7 @@ public sealed class CoreBridge : IDisposable
     [DllImport("Sophie2DualSenseCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int s2ds_hid_relay_get_conn(out int isEdge);
 
-    private static readonly string[] ModeNames = { "Unknown", "Title", "Field", "Battle", "AlchemyMix", "Fishing", "Slingshot", "Sickle", "Hammer", "WeatherOp", "Menu", "Cutscene" };
+    private static readonly string[] ModeNames = { "Unknown", "Title", "Field", "Battle", "AlchemyMix", "Fishing", "Slingshot", "Sickle", "Hammer", "WeatherOp", "Menu", "Cutscene", "PhotoMode" };
     private static readonly string[] WeatherNames = { "Sunny", "Cloudy", "Rain", "Thunder", "Snow" };
 
     public bool IsGameConnected => _pipe != null && _pipe.IsConnected;
@@ -282,6 +283,7 @@ public sealed class CoreBridge : IDisposable
             st.HdAudio = root["hdAudio"]?.GetValue<bool>() ?? false;
             st.Endpoint = root["endpoint"]?.GetValue<string>() ?? "";
             st.HooksActive = root["hooksActive"]?.GetValue<bool>() ?? false;
+            st.DgArmed = root["dgArmed"]?.GetValue<bool>() ?? false;
             st.ModeName = root["modeName"]?.GetValue<string>() ?? "Unknown";
             st.WeatherName = root["weatherName"]?.GetValue<string>() ?? "Sunny";
             st.EnvL = root["envL"]?.GetValue<float>() ?? 0f;

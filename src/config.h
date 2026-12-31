@@ -57,12 +57,13 @@ struct Config {
         0.90f  // CAT_EVENT
     };
 
-    // Context-specific adaptive trigger toggles
-    bool triggerFieldSprint = true;
-    bool triggerSlingshotBow = true;
-    bool triggerFishingTension = true;
-    bool triggerAlchemyDetent = true;
-    bool triggerBattleGuard = true;
+    // Context-specific adaptive trigger toggles (strictly aligned with official Steam/PS4 controls!)
+    bool triggerFieldCameraZoom = false;   // Field L2/R2 symmetric camera zoom resistance (Off by default)
+    bool triggerPhotoZoom = true;          // PhotoMode L2/R2 symmetric DSLR zoom-ring resistance
+    bool triggerAlchemyDetent = true;      // AlchemyMix L2/R2 symmetric click detent (guards R2 Auto-Add)
+    bool triggerBattleDualTrigger = true;  // Battle 4A: L2 Dual Trigger safety detent (R2 always Off)
+    bool triggerBattleDgOnly = false;      // Battle 4A sub-option: arm L2 only once DG hits 100%
+    bool triggerCustomMinigameR2 = false;  // Optional: for custom Steam Input layouts mapping gathering to R2
 
     // Lightbar customization
     bool lightbarDynamic = true;

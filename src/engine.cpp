@@ -23,6 +23,7 @@ const char* HapticsEngine::GameModeName(GameMode m) {
         case GameMode::WeatherOp: return "WeatherOp";
         case GameMode::Menu: return "Menu";
         case GameMode::Cutscene: return "Cutscene";
+        case GameMode::PhotoMode: return "PhotoMode";
         default: return "Unknown";
     }
 }
@@ -88,6 +89,9 @@ void HapticsEngine::PushEvent(const LoggedEvent& evIn) {
 void HapticsEngine::OnModeChanged(GameMode mode, const char* detail) {
     GameMode prev = mode_.exchange(mode);
     if (prev == mode) return;
+    if (mode == GameMode::Title) {
+        dualGaugeArmed_.store(false, std::memory_order_relaxed);
+    }
     totalCaptured_.fetch_add(1);
     LoggedEvent ev;
     ev.source = "MODE";
@@ -236,7 +240,10 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
 
     // Contextual Lightbar flashes & Dynamic Trigger kicks!
     if (cfg.enableLightbar) {
-        if (seId == 1719) hid_.FlashLightbar(255, 65, 25, 0.35f); // SE_SYS_040_ENEMY_FOUND alert!
+        if (seId == 1719) hid_.FlashLightbar(255, 65, 25, 0.35f);       // SE_SYS_040_ENEMY_FOUND alert!
+        else if (seId == 1117) hid_.FlashLightbar(255, 85, 225, 0.65f); // SE_BSY_008_DGMAX Dual Trigger ready!
+        else if (seId == 1116) hid_.FlashLightbar(255, 215, 95, 0.32f); // SE_BSY_007_TPMAX
+        else if (seId == 1210) hid_.FlashLightbar(235, 248, 255, 0.28f);// SE_ETC_001_PHOTO_MODE shutter flash
         else if (preset == HP_AURA_BREAK) hid_.FlashLightbar(255, 235, 110, 0.50f);
         else if (preset == HP_HIT_CRITICAL) hid_.FlashLightbar(255, 195, 40, 0.32f);
         else if (preset == HP_SUPPORT_GUARD || preset == HP_GUARD_BLOCK) hid_.FlashLightbar(60, 185, 255, 0.32f);
@@ -250,17 +257,34 @@ void HapticsEngine::OnSoundEvent(int seId, float volume, float pan) {
         else if (preset == HP_WEATHER_SWITCH) hid_.FlashLightbar(175, 230, 255, 0.55f);
     }
 
-    if (cfg.enableAdaptiveTriggers) {
-        if (preset == HP_FISHING_BITE && cfg.triggerFishingTension) {
-            // Sudden high-tension fish struggle on R2!
+    // Track Dual Gauge >= 100% readiness (SE_BSY_008_DGMAX = 1117) and release upon Dual Trigger execution (42..121)
+    if (seId == 1117) {
+        dualGaugeArmed_.store(true, std::memory_order_relaxed);
+        if (cfg.enableAdaptiveTriggers && cfg.triggerBattleDualTrigger) {
+            TriggerProfile cock{TriggerMode::SectionClick, 30, 112, 225, 0};
+            TriggerProfile off{};
+            TestTriggerOverride(cock, off, 0.26f);
+        }
+    } else if (seId >= 42 && seId <= 121) {
+        // Dual Trigger ultimate skill SEs (SE_BAL_043_DTSP_* .. SE_BAL_122_DTAO_*) consume DG
+        dualGaugeArmed_.store(false, std::memory_order_relaxed);
+        if (cfg.enableAdaptiveTriggers && cfg.triggerBattleDualTrigger) {
+            TriggerProfile off{};
+            TestTriggerOverride(off, off, 3.0f);
+        }
+    }
+
+    if (cfg.enableAdaptiveTriggers && cfg.triggerCustomMinigameR2) {
+        if (preset == HP_FISHING_BITE) {
+            // Optional Steam Input custom R2 remap: high-tension fish struggle on R2
             TriggerProfile off{};
             TriggerProfile tug{TriggerMode::Vibration, 1, 7, 36, 0};
             TestTriggerOverride(off, tug, 0.55f);
-        } else if (preset == HP_SLINGSHOT_PULL && cfg.triggerSlingshotBow) {
+        } else if (preset == HP_SLINGSHOT_PULL) {
             TriggerProfile off{};
             TriggerProfile bow{TriggerMode::BowElastic, 2, 7, 6, 5};
             TestTriggerOverride(off, bow, 1.5f);
-        } else if (preset == HP_SLINGSHOT_FIRE && cfg.triggerSlingshotBow) {
+        } else if (preset == HP_SLINGSHOT_FIRE) {
             TriggerProfile off{};
             TestTriggerOverride(off, off, 0.20f);
         }
@@ -306,9 +330,9 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
     GameMode m = mode_.load();
     WeatherType w = weather_.load();
 
-    // 1. Ambient rain haptics on Field when raining/thundering
+    // 1. Ambient rain haptics on Field / PhotoMode when raining/thundering
     if (cfg.enabled && cfg.enableWeatherAmbience && cfg.categoryEnabled[CAT_WEATHER] &&
-        (m == GameMode::Field || m == GameMode::Fishing || m == GameMode::Slingshot || m == GameMode::Unknown)) {
+        (m == GameMode::Field || m == GameMode::PhotoMode || m == GameMode::Fishing || m == GameMode::Slingshot || m == GameMode::Unknown)) {
         if (w == WeatherType::Rain) synth_.SetRainAmbience(0.45f * cfg.categoryGain[CAT_WEATHER]);
         else if (w == WeatherType::Thunder) synth_.SetRainAmbience(0.75f * cfg.categoryGain[CAT_WEATHER]);
         else synth_.SetRainAmbience(0.0f);
@@ -323,8 +347,15 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
         } else {
             uint8_t r = 70, g = 175, b = 255;
             switch (m) {
-                case GameMode::Battle:     r = 255; g = 35;  b = 50;  break; // Vivid Battle Crimson
+                case GameMode::Battle:
+                    if (dualGaugeArmed_.load(std::memory_order_relaxed)) {
+                        r = 255; g = 45; b = 135; // Vivid Crimson-Magenta: Dual Trigger Armed!
+                    } else {
+                        r = 255; g = 35; b = 50;  // Vivid Battle Crimson
+                    }
+                    break;
                 case GameMode::AlchemyMix: r = 255; g = 145; b = 20;  break; // Warm Alchemy Amber
+                case GameMode::PhotoMode:  r = 205; g = 232; b = 255; break; // Crisp Camera Ice-White
                 case GameMode::Fishing:    r = 25;  g = 225; b = 185; break; // Lakeside Teal
                 case GameMode::Slingshot:  r = 70;  g = 240; b = 60;  break; // Aiming Emerald
                 case GameMode::WeatherOp:  r = 185; g = 120; b = 255; break; // Dreamscape Crystal
@@ -345,7 +376,7 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
         hid_.SetTargetLightbar(0, 0, 0, 0.0f);
     }
 
-    // 3. Context-Aware Adaptive Triggers (L2 / R2)
+    // 3. Context-Aware Adaptive Triggers (L2 / R2 — 100% aligned with verified Steam/PS4 controls!)
     TriggerProfile left{}, right{};
     bool useTemp = false;
     {
@@ -364,47 +395,62 @@ void HapticsEngine::UpdateContextOutputs(const Config& cfg) {
     if (!useTemp && cfg.enabled && cfg.enableAdaptiveTriggers) {
         switch (m) {
             case GameMode::Field:
-                if (cfg.triggerFieldSprint) {
-                    // Noticeable yet comfortable spring feel on R2 when sprinting across the field
-                    right = TriggerProfile{TriggerMode::Continuous, 35, 110, 0, 0};
+                // Official controls: R1 = Sprint, L2/R2 = Camera Zoom Out/In (Off by default; optional symmetric optical zoom!)
+                if (cfg.triggerFieldCameraZoom) {
+                    left  = TriggerProfile{TriggerMode::FeedbackRamp, 2, 3, 0, 0};
+                    right = TriggerProfile{TriggerMode::FeedbackRamp, 2, 3, 0, 0};
+                }
+                break;
+
+            case GameMode::PhotoMode:
+                // Official controls: L2/R2 = Camera Zoom Out/In -> symmetric smooth DSLR zoom-ring feel!
+                if (cfg.triggerPhotoZoom) {
+                    left  = TriggerProfile{TriggerMode::FeedbackRamp, 1, 4, 0, 0};
+                    right = TriggerProfile{TriggerMode::FeedbackRamp, 1, 4, 0, 0};
+                }
+                break;
+
+            case GameMode::AlchemyMix:
+                // Official controls: L2 = Char Switch / Check Traits / Mirror Flip; R2 = Char Switch / Auto-Add / Mirror Flip
+                // Symmetric light tactile detent (also guards R2 Auto-Add against accidental taps!)
+                if (cfg.triggerAlchemyDetent) {
+                    left  = TriggerProfile{TriggerMode::SectionClick, 42, 96, 105, 0};
+                    right = TriggerProfile{TriggerMode::SectionClick, 42, 96, 105, 0};
+                }
+                break;
+
+            case GameMode::Battle:
+                // Official controls (Plan 4A): L2 = Dual Trigger (ultimate), R2 = unbound (always Off!).
+                // Support Guard = face buttons, Twin Action = L1 + face buttons.
+                if (cfg.triggerBattleDualTrigger) {
+                    bool armed = dualGaugeArmed_.load(std::memory_order_relaxed);
+                    if (armed) {
+                        // DG >= 100%: firm cocked ultimate safety wall on L2!
+                        left = TriggerProfile{TriggerMode::SectionClick, 40, 132, 215, 0};
+                    } else if (!cfg.triggerBattleDgOnly) {
+                        // Baseline battle: crisp medium safety detent on L2
+                        left = TriggerProfile{TriggerMode::SectionClick, 55, 118, 135, 0};
+                    }
                 }
                 break;
 
             case GameMode::Slingshot:
-                if (cfg.triggerSlingshotBow) {
-                    // Authentic elastic slingshot draw resistance & snap!
+                // Official minigames use Left Stick + Confirm (not R2); only enable if player custom-remapped R2!
+                if (cfg.triggerCustomMinigameR2) {
                     right = TriggerProfile{TriggerMode::BowElastic, 2, 7, 6, 5};
                 }
                 break;
 
             case GameMode::Fishing:
-                if (cfg.triggerFishingTension) {
-                    // Live vibrating fishing line tension on R2!
+                if (cfg.triggerCustomMinigameR2) {
                     right = TriggerProfile{TriggerMode::Vibration, 2, 4, 24, 0};
                 }
                 break;
 
             case GameMode::Hammer:
             case GameMode::Sickle:
-                if (cfg.triggerFieldSprint) {
-                    // Crisp mechanical snap detent for tool swings
+                if (cfg.triggerCustomMinigameR2) {
                     right = TriggerProfile{TriggerMode::SectionClick, 45, 115, 175, 0};
-                }
-                break;
-
-            case GameMode::AlchemyMix:
-                if (cfg.triggerAlchemyDetent) {
-                    // Delicate tactile tile-click feel on L2/R2 during synthesis
-                    left  = TriggerProfile{TriggerMode::SectionClick, 35, 90, 95, 0};
-                    right = TriggerProfile{TriggerMode::SectionClick, 35, 90, 95, 0};
-                }
-                break;
-
-            case GameMode::Battle:
-                if (cfg.triggerBattleGuard) {
-                    // Firm shield wall on L2, light tactical detent on R2
-                    left  = TriggerProfile{TriggerMode::SectionClick, 40, 130, 190, 0};
-                    right = TriggerProfile{TriggerMode::FeedbackRamp, 3, 3, 0, 0};
                 }
                 break;
 
@@ -446,6 +492,7 @@ EngineTelemetry HapticsEngine::GetTelemetry() const {
     synth_.GetEnvelopes(t.envLeft, t.envRight, t.envLow, t.envHigh);
     t.totalEventsCaptured = totalCaptured_.load();
     t.hooksActive = hooksActive_.load();
+    t.dualGaugeArmed = dualGaugeArmed_.load(std::memory_order_relaxed);
     return t;
 }
 

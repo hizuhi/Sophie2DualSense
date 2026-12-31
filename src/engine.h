@@ -24,7 +24,8 @@ enum class GameMode : uint8_t {
     Hammer = 8,
     WeatherOp = 9,
     Menu = 10,
-    Cutscene = 11
+    Cutscene = 11,
+    PhotoMode = 12
 };
 
 enum class WeatherType : uint8_t {
@@ -58,6 +59,7 @@ struct EngineTelemetry {
     float envHigh = 0.0f;
     uint64_t totalEventsCaptured = 0;
     bool hooksActive = false;
+    bool dualGaugeArmed = false;
 };
 
 class HapticsEngine {
@@ -112,6 +114,7 @@ private:
     std::atomic<bool> footLeftNext_{true};
     std::atomic<float> lastFootPan_{-0.72f};
     std::atomic<bool> suppressNativeCached_{false};
+    std::atomic<bool> dualGaugeArmed_{false};
     std::mutex cdMtx_;
     uint64_t lastSeMs_[SE_TABLE_COUNT]{};
 

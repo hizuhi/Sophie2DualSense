@@ -42,6 +42,8 @@ constexpr uintptr_t VT_MINIGAME_CUTTING    = 0xD7EA40;  // slot 13 = Update(this
 constexpr uintptr_t VT_MINIGAME_GAUGE      = 0xD7F010;  // slot 13 = Update(this, float dt)
 constexpr uintptr_t VT_FM_STATE_NORMAL     = 0x103AF90; // slot 4 = Update(this, float dt)
 constexpr uintptr_t VT_FM_STATE_WEATHER_OP = 0xE12300;  // slot 4 = Update(this, float dt)
+constexpr uintptr_t VT_FM_STATE_PHOTO_MODE = 0xE16D30;  // slot 4 = Update(this, float dt)
+constexpr uintptr_t RVA_PHOTO_MODE_UPDATE  = 0x22E920;  // Verified expected entry at VT_FM_STATE_PHOTO_MODE[4]
 
 // Verified decrypted prologue signatures (checked before patching!)
 const uint8_t SIG_PLAY_SE_2D[10]   = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x50};
@@ -75,6 +77,7 @@ VTablePatch g_vtCuttingUpdate;
 VTablePatch g_vtGaugeUpdate;
 VTablePatch g_vtFieldNormalUpdate;
 VTablePatch g_vtWeatherOpUpdate;
+VTablePatch g_vtPhotoModeUpdate;
 
 // Original function pointers
 using FnGetSoundMgr   = void*(__fastcall*)();
@@ -108,6 +111,7 @@ FnUpdateVoid  origCuttingUpdate = nullptr;
 FnUpdateVoid  origGaugeUpdate = nullptr;
 FnUpdateBool  origFieldNormalUpdate = nullptr;
 FnUpdateBool  origWeatherOpUpdate = nullptr;
+FnUpdateBool  origPhotoModeUpdate = nullptr;
 
 // Thread-local reentrancy guard so PlaySe2D/3D/Ex doesn't double-fire inside EXSoundEffect::Play
 thread_local int tls_highLevelSeDepth = 0;
@@ -118,7 +122,7 @@ std::unordered_map<uint32_t, int> g_ktsrToSeId;
 std::atomic<bool> g_revMapBuilt{false};
 
 // Mode heartbeat timestamps (ms) + lightweight mode arbitration thread
-static constexpr int MODE_SLOT_COUNT = 12;
+static constexpr int MODE_SLOT_COUNT = 13;
 std::atomic<uint64_t> g_modeHeartbeat[MODE_SLOT_COUNT]{};
 std::atomic<bool> g_modeWatchRunning{false};
 std::thread g_modeWatchThread;
@@ -318,6 +322,10 @@ uint8_t __fastcall DetourWeatherOpUpdate(void* self, float dt) {
     g_modeHeartbeat[int(GameMode::WeatherOp)].store(steadyNowMs(), std::memory_order_relaxed);
     return origWeatherOpUpdate(self, dt);
 }
+uint8_t __fastcall DetourPhotoModeUpdate(void* self, float dt) {
+    g_modeHeartbeat[int(GameMode::PhotoMode)].store(steadyNowMs(), std::memory_order_relaxed);
+    return origPhotoModeUpdate(self, dt);
+}
 
 void ModeArbitratorLoop() {
     constexpr uint64_t ACTIVE_WINDOW_MS = 220;
@@ -335,6 +343,7 @@ void ModeArbitratorLoop() {
         else if (active(GameMode::Sickle))    resolved = GameMode::Sickle;
         else if (active(GameMode::Hammer))    resolved = GameMode::Hammer;
         else if (active(GameMode::WeatherOp)) resolved = GameMode::WeatherOp;
+        else if (active(GameMode::PhotoMode)) resolved = GameMode::PhotoMode;
         else if (active(GameMode::Battle))    resolved = GameMode::Battle;
         else if (active(GameMode::AlchemyMix))resolved = GameMode::AlchemyMix;
         else if (active(GameMode::Field))     resolved = GameMode::Field;
@@ -422,6 +431,14 @@ void InstallGameHooks(HapticsEngine& engine, std::atomic<bool>& shuttingDown) {
     if (g_vtFieldNormalUpdate.Install(g_base, VT_FM_STATE_NORMAL, 4, reinterpret_cast<void*>(&DetourFieldNormalUpdate), reinterpret_cast<void**>(&origFieldNormalUpdate))) ++hooksOk;
     if (g_vtWeatherOpUpdate.Install(g_base, VT_FM_STATE_WEATHER_OP, 4, reinterpret_cast<void*>(&DetourWeatherOpUpdate), reinterpret_cast<void**>(&origWeatherOpUpdate))) ++hooksOk;
 
+    void** photoSlot = reinterpret_cast<void**>(g_base + VT_FM_STATE_PHOTO_MODE + 4 * sizeof(void*));
+    if (*photoSlot == reinterpret_cast<void*>(g_base + RVA_PHOTO_MODE_UPDATE)) {
+        if (g_vtPhotoModeUpdate.Install(g_base, VT_FM_STATE_PHOTO_MODE, 4,
+                                        reinterpret_cast<void*>(&DetourPhotoModeUpdate),
+                                        reinterpret_cast<void**>(&origPhotoModeUpdate)))
+            ++hooksOk;
+    }
+
     engine.SetHooksActive(hooksOk >= 4);
 
     if (hooksOk > 0) {
@@ -434,6 +451,7 @@ void UninstallGameHooks() {
     g_modeWatchRunning.store(false);
     if (g_modeWatchThread.joinable()) g_modeWatchThread.join();
 
+    g_vtPhotoModeUpdate.Uninstall();
     g_vtWeatherOpUpdate.Uninstall();
     g_vtFieldNormalUpdate.Uninstall();
     g_vtGaugeUpdate.Uninstall();

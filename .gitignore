@@ -2,6 +2,7 @@
 *.dll
 *.dll.old
 *.dll.new
+*.old.*
 *.exe
 *.pdb
 *.obj
