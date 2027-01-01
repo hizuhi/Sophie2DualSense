@@ -70,6 +70,9 @@ public:
 private:
     void WorkerLoop();
     bool TryConnect();
+    bool TryConnectWin32();
+    bool TryConnectNt();
+    bool WriteReport(const uint8_t* data, DWORD len);
     void CloseDevice();
     void AdvanceLightbar(float dt, uint8_t& outR, uint8_t& outG, uint8_t& outB);
     bool SendReport(bool forceAll);
@@ -83,6 +86,8 @@ private:
     std::thread worker_;
 
     HANDLE hDev_ = INVALID_HANDLE_VALUE;
+    bool useNtIo_ = false;
+    bool preferWin32Connect_ = false;
     uint16_t outputReportLen_ = 0;
     uint8_t btSeq_ = 0;
     bool needInitPacket_ = true;

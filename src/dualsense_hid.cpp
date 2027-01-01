@@ -3,11 +3,92 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <cwctype>
+#include <vector>
 #include <setupapi.h>
 #include <hidsdi.h>
 #include <hidpi.h>
 
 namespace s2ds {
+
+namespace {
+
+// Minimal self-contained NT / CfgMgr32 definitions (zero WDK dependency, dynamic resolution!)
+struct NtUnicodeString {
+    USHORT Length;
+    USHORT MaximumLength;
+    PWSTR Buffer;
+};
+
+struct NtObjectAttributes {
+    ULONG Length;
+    HANDLE RootDirectory;
+    NtUnicodeString* ObjectName;
+    ULONG Attributes;
+    PVOID SecurityDescriptor;
+    PVOID SecurityQualityOfService;
+};
+
+struct NtIoStatusBlock {
+    union {
+        LONG Status;
+        PVOID Pointer;
+    };
+    ULONG_PTR Information;
+};
+
+using FnCmGetDevIfListSizeW = DWORD(WINAPI*)(ULONG* pulLen, const GUID* InterfaceClassGuid, LPCWSTR pszDeviceID, ULONG ulFlags);
+using FnCmGetDevIfListW     = DWORD(WINAPI*)(const GUID* InterfaceClassGuid, LPCWSTR pszDeviceID, LPWSTR Buffer, ULONG BufferLen, ULONG ulFlags);
+using FnNtCreateFile        = LONG(NTAPI*)(PHANDLE FileHandle, ACCESS_MASK DesiredAccess, NtObjectAttributes* ObjectAttributes,
+                                           NtIoStatusBlock* IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes,
+                                           ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength);
+using FnNtWriteFile         = LONG(NTAPI*)(HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
+                                           NtIoStatusBlock* IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key);
+using FnNtDeviceIoControl   = LONG(NTAPI*)(HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
+                                           NtIoStatusBlock* IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength,
+                                           PVOID OutputBuffer, ULONG OutputBufferLength);
+using FnNtClose             = LONG(NTAPI*)(HANDLE Handle);
+
+constexpr GUID kHidInterfaceGuid = {0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}};
+constexpr ULONG kIoctlHidGetFeature = 0x000B0192u; // CTL_CODE(FILE_DEVICE_KEYBOARD, 100, METHOD_OUT_DIRECT, FILE_ANY_ACCESS)
+
+struct NtHidApi {
+    FnCmGetDevIfListSizeW cmListSize = nullptr;
+    FnCmGetDevIfListW cmList = nullptr;
+    FnNtCreateFile ntCreateFile = nullptr;
+    FnNtWriteFile ntWriteFile = nullptr;
+    FnNtDeviceIoControl ntDevIoctl = nullptr;
+    FnNtClose ntClose = nullptr;
+    std::once_flag once;
+
+    void EnsureResolved() {
+        std::call_once(once, [this]() {
+            auto gp = [](HMODULE m, const char* name) -> void* {
+                return reinterpret_cast<void*>(GetProcAddress(m, name));
+            };
+            if (HMODULE hCm = LoadLibraryW(L"cfgmgr32.dll")) {
+                cmListSize = reinterpret_cast<FnCmGetDevIfListSizeW>(gp(hCm, "CM_Get_Device_Interface_List_SizeW"));
+                cmList     = reinterpret_cast<FnCmGetDevIfListW>(gp(hCm, "CM_Get_Device_Interface_ListW"));
+            }
+            if (HMODULE hNt = GetModuleHandleW(L"ntdll.dll")) {
+                ntCreateFile = reinterpret_cast<FnNtCreateFile>(gp(hNt, "NtCreateFile"));
+                ntWriteFile  = reinterpret_cast<FnNtWriteFile>(gp(hNt, "NtWriteFile"));
+                ntDevIoctl   = reinterpret_cast<FnNtDeviceIoControl>(gp(hNt, "NtDeviceIoControlFile"));
+                ntClose      = reinterpret_cast<FnNtClose>(gp(hNt, "NtClose"));
+            }
+        });
+    }
+};
+
+NtHidApi g_ntApi;
+
+std::wstring toLowerW(const std::wstring& s) {
+    std::wstring out = s;
+    for (auto& c : out) c = static_cast<wchar_t>(std::towlower(c));
+    return out;
+}
+
+} // namespace
 
 static constexpr uint16_t SONY_VID = 0x054C;
 static constexpr uint16_t DS5_PID = 0x0CE6;
@@ -132,15 +213,43 @@ DualSenseStatus DualSenseHid::GetStatus() const {
 
 void DualSenseHid::CloseDevice() {
     if (hDev_ != INVALID_HANDLE_VALUE) {
-        CloseHandle(hDev_);
+        if (useNtIo_ && g_ntApi.ntClose) {
+            g_ntApi.ntClose(hDev_);
+        } else {
+            CloseHandle(hDev_);
+        }
         hDev_ = INVALID_HANDLE_VALUE;
     }
+    useNtIo_ = false;
     outputReportLen_ = 0;
     connType_.store(ConnectionType::Disconnected);
     isEdge_.store(false);
 }
 
+bool DualSenseHid::WriteReport(const uint8_t* data, DWORD len) {
+    if (hDev_ == INVALID_HANDLE_VALUE || !data || len == 0) return false;
+    if (useNtIo_ && g_ntApi.ntWriteFile) {
+        NtIoStatusBlock iosb{};
+        LONG st = g_ntApi.ntWriteFile(
+            hDev_, nullptr, nullptr, nullptr, &iosb,
+            const_cast<uint8_t*>(data), len, nullptr, nullptr);
+        return st >= 0;
+    }
+    DWORD written = 0;
+    return WriteFile(hDev_, data, len, &written, nullptr) != FALSE;
+}
+
 bool DualSenseHid::TryConnect() {
+    // 1. Direct CfgMgr32 + NT I/O path first: immune to Steam Input SetupDi/CreateFileW hooks inside game processes!
+    if (!preferWin32Connect_) {
+        if (TryConnectNt()) return true;
+        return TryConnectWin32();
+    }
+    if (TryConnectWin32()) return true;
+    return TryConnectNt();
+}
+
+bool DualSenseHid::TryConnectWin32() {
     GUID hidGuid{};
     HidD_GetHidGuid(&hidGuid);
 
@@ -185,6 +294,7 @@ bool DualSenseHid::TryConnect() {
                 HIDP_CAPS caps{};
                 if (HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS && caps.OutputReportByteLength >= 48) {
                     hDev_ = h;
+                    useNtIo_ = false;
                     outputReportLen_ = caps.OutputReportByteLength;
                     isEdge_.store(attrs.ProductID == DS5_EDGE_PID);
                     if (outputReportLen_ >= 78) {
@@ -208,6 +318,115 @@ bool DualSenseHid::TryConnect() {
 
     SetupDiDestroyDeviceInfoList(devInfo);
     return found;
+}
+
+bool DualSenseHid::TryConnectNt() {
+    g_ntApi.EnsureResolved();
+    if (!g_ntApi.cmListSize || !g_ntApi.cmList || !g_ntApi.ntCreateFile || !g_ntApi.ntWriteFile || !g_ntApi.ntClose) {
+        return false;
+    }
+
+    ULONG charCount = 0;
+    if (g_ntApi.cmListSize(&charCount, &kHidInterfaceGuid, nullptr, 0) != 0 || charCount < 4) {
+        return false;
+    }
+
+    std::vector<wchar_t> multiSz(charCount + 2, L'\0');
+    if (g_ntApi.cmList(&kHidInterfaceGuid, nullptr, multiSz.data(), charCount, 0) != 0) {
+        return false;
+    }
+
+    const wchar_t* cur = multiSz.data();
+    while (*cur != L'\0') {
+        std::wstring path(cur);
+        cur += path.size() + 1;
+
+        std::wstring lp = toLowerW(path);
+        bool isUsbDs5  = (lp.find(L"vid_054c&pid_0ce6") != std::wstring::npos);
+        bool isUsbEdge = (lp.find(L"vid_054c&pid_0df2") != std::wstring::npos);
+        bool isBtHint  = (lp.find(L"00001124") != std::wstring::npos) || (lp.find(L"bth") != std::wstring::npos);
+        bool isBtDs5   = isBtHint && (lp.find(L"054c") != std::wstring::npos) && (lp.find(L"0ce6") != std::wstring::npos);
+        bool isBtEdge  = isBtHint && (lp.find(L"054c") != std::wstring::npos) && (lp.find(L"0df2") != std::wstring::npos);
+
+        if (!isUsbDs5 && !isUsbEdge && !isBtDs5 && !isBtEdge) {
+            continue;
+        }
+
+        bool isBt = isBtDs5 || isBtEdge;
+        bool isEdgeDev = isUsbEdge || isBtEdge;
+
+        std::wstring ntPath = (path.rfind(L"\\\\?\\", 0) == 0) ? (L"\\??\\" + path.substr(4)) : path;
+        NtUnicodeString us{};
+        us.Buffer = const_cast<PWSTR>(ntPath.c_str());
+        us.Length = static_cast<USHORT>(ntPath.size() * sizeof(wchar_t));
+        us.MaximumLength = static_cast<USHORT>((ntPath.size() + 1) * sizeof(wchar_t));
+
+        NtObjectAttributes oa{};
+        oa.Length = sizeof(NtObjectAttributes);
+        oa.ObjectName = &us;
+        oa.Attributes = 0x40; // OBJ_CASE_INSENSITIVE
+
+        NtIoStatusBlock iosb{};
+        HANDLE h = nullptr;
+        LONG st = g_ntApi.ntCreateFile(
+            &h,
+            GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE,
+            &oa,
+            &iosb,
+            nullptr,
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            1,          // FILE_OPEN
+            0x00000020, // FILE_SYNCHRONOUS_IO_NONALERT
+            nullptr,
+            0);
+        if (st < 0 || !h || h == INVALID_HANDLE_VALUE) {
+            continue;
+        }
+
+        uint16_t reportLen = isBt ? 78 : 48;
+        bool skipInterface = false;
+        PHIDP_PREPARSED_DATA preparsed = nullptr;
+        if (HidD_GetPreparsedData(h, &preparsed)) {
+            HIDP_CAPS caps{};
+            if (HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS) {
+                if (caps.OutputReportByteLength < 48) {
+                    skipInterface = true;
+                } else {
+                    reportLen = caps.OutputReportByteLength;
+                }
+            }
+            HidD_FreePreparsedData(preparsed);
+        }
+
+        if (skipInterface) {
+            g_ntApi.ntClose(h);
+            continue;
+        }
+
+        hDev_ = h;
+        useNtIo_ = true;
+        outputReportLen_ = reportLen;
+        isEdge_.store(isEdgeDev);
+
+        if (isBt || outputReportLen_ >= 78) {
+            connType_.store(ConnectionType::Bluetooth);
+            uint8_t feat[41]{};
+            feat[0] = 0x05;
+            if (!HidD_GetFeature(hDev_, feat, sizeof(feat)) && g_ntApi.ntDevIoctl) {
+                NtIoStatusBlock ioFeat{};
+                g_ntApi.ntDevIoctl(hDev_, nullptr, nullptr, nullptr, &ioFeat,
+                                   kIoctlHidGetFeature, nullptr, 0, feat, sizeof(feat));
+            }
+        } else {
+            connType_.store(ConnectionType::USB);
+        }
+
+        needInitPacket_ = true;
+        return true;
+    }
+
+    return false;
 }
 
 void DualSenseHid::EncodeTrigger(const TriggerProfile& prof, float scale, uint8_t out[11]) {
@@ -414,8 +633,7 @@ bool DualSenseHid::SendReport(bool forceAll) {
             initBuf[76] = uint8_t((crc >> 16) & 0xFF);
             initBuf[77] = uint8_t((crc >> 24) & 0xFF);
         }
-        DWORD w0 = 0;
-        WriteFile(hDev_, initBuf, initLen, &w0, nullptr);
+        WriteReport(initBuf, initLen);
         Sleep(10);
     }
 
@@ -490,9 +708,8 @@ bool DualSenseHid::SendReport(bool forceAll) {
         buf[77] = uint8_t((crc >> 24) & 0xFF);
     }
 
-    DWORD written = 0;
-    BOOL ok = WriteFile(hDev_, buf, writeLen, &written, nullptr);
-    if (!ok) {
+    if (!WriteReport(buf, writeLen)) {
+        preferWin32Connect_ = useNtIo_;
         CloseDevice();
         return false;
     }

@@ -84,6 +84,21 @@ std::wstring GetModDir() {
     return (pos != std::wstring::npos) ? s.substr(0, pos) : L".";
 }
 
+std::wstring ResolveConfigPath() {
+    std::wstring root = GetModDir();
+    std::wstring rootCfg = root + L"\\Sophie2DualSense.json";
+    if (GetFileAttributesW(rootCfg.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        return rootCfg;
+    }
+    std::wstring subDir = root + L"\\Sophie2DualSense";
+    DWORD attr = GetFileAttributesW(subDir.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        return subDir + L"\\Sophie2DualSense.json";
+    }
+    // Pure standalone single-DLL mode (no Studio folder): keep config right next to XINPUT1_3.dll
+    return rootCfg;
+}
+
 DWORD WINAPI InitThreadProc(LPVOID) {
     // Allow Windows loader lock and SteamStub startup to complete cleanly before COM/HID/threads
     Sleep(350);
@@ -98,7 +113,7 @@ DWORD WINAPI InitThreadProc(LPVOID) {
         return 0;
     }
 
-    std::wstring cfgPath = GetModDir() + L"\\Sophie2DualSense\\Sophie2DualSense.json";
+    std::wstring cfgPath = ResolveConfigPath();
     g_engine = std::make_unique<s2ds::HapticsEngine>();
     g_engine->Start(cfgPath);
     g_enginePub.store(g_engine.get(), std::memory_order_release);

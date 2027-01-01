@@ -26,10 +26,8 @@
   - **探索与全地形立体声脚步 (`SE_FOT_*` / `SE_MOV_*` / `SE_HIT_*`)**：草地、石板、水洼、雪地、冰面、木板、沙地、金属差异微触且左右握把交替；挥杖/镰刀/斧/锤/岩石/水晶/宝箱材质差异反馈
   - **梦境天气 & 动态灯条 (`Lightbar RGB`)**：晴天暖金、阴天柔蓝、雨天蔚蓝（配微雨滴触觉）、雷暴紫闪、雪地冰青、炼金琥珀、战斗绯红，破盾/暴击/元素魔法瞬时闪光
   - **镜头震动 (`CameraQuakeManager`)** 与 **原生 `XInputSetState` 升级接管**
-- **配套可视化调参 & 实时事件监控面板 (`Sophie2DualSenseStudio.exe`)**：
-  - 实时查看捕获的游戏事件流（`SE_ID`、事件名、分类、预设与强度）
-  - 毫秒级热调全局与 8 大分类开关/滑块、单事件专属覆写、内置 38 项 HD 触觉试震台与扳机手感试拉
-  - **Steam 输入自动 HID 桥接**：即便在 Steam 开启了 Steam Input 导致游戏进程内物理 HID 被屏蔽，保持面板后台运行即可自动桥接自适应扳机与灯条，与游戏内 4 声道 HD 触觉完美协同
+- **零桌面程序 · 单文件 `XINPUT1_3.dll` 即开即玩（兼容 Steam Input）**：内置 `CfgMgr32 + NT Direct HID` 进程内直连通道，**无需开启任何伴随桌面程序、无需 .NET 运行时**，即便 Steam 开启了 Steam Input，直接启动游戏即可原生驱动全部 4 声道 HD 触觉 + 自适应扳机 + 手柄内置扬声器 + 动态氛围灯！
+- **可选可视化调参 & 实时事件监控面板 (`Sophie2DualSenseStudio.exe`)**：完全可选（删掉或不开也不影响任何功能）；需要自定义滑块、实时查看捕获的事件流（`SE_ID` / 预设 / 强度）或做单事件覆写时再打开即可。
 - **零侵入、零冲突**：不修改 `Atelier_Sophie_2.exe`，不触碰存档，不占用 `dxgi.dll` / `version.dll`，与 **OptiScaler / ReShade** 完全兼容。
 
 ---
@@ -44,37 +42,31 @@ flowchart LR
     Hooks --> Engine["HapticsEngine (engine.cpp)"]
     Proxy --> Engine
     Engine -->|"48kHz 4ch Float32 (Ch 2/3)"| WASAPI["WASAPI HD Haptics Synth"]
-    Engine -->|"USB 0x02 / BT 0x31+CRC32"| HID["DualSense HID Driver"]
-    Engine <-->|"Named Pipe (\\.\pipe\Sophie2DualSense)"| Studio["Sophie2DualSenseStudio.exe (.NET 10 WPF)"]
-    Studio -.->|"Steam Input HID Bridge (when game HID cloaked)"| HID2["External DualSense HID Relay"]
+    Engine -->|"USB 0x02 / BT 0x31+CRC32 (Direct Win32 + CfgMgr32/NT HID)"| HID["DualSense HID Driver (Zero External App!)"]
+    Engine <-.->|"Optional Named Pipe (\\.\pipe\Sophie2DualSense)"| Studio["Optional: Sophie2DualSenseStudio.exe"]
 ```
 
 ---
 
 ## 快速安装 · Quick Install
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 下载最新的 `Sophie2DualSense-v1.2.0-win-x64.zip`。
-2. 解压到《苏菲的炼金工坊2》游戏根目录（与 `Atelier_Sophie_2.exe` 同级），确保目录结构如下：
+### 方式一：单文件极简版（推荐 · 零桌面程序 / 零 .NET 依赖）
+1. 前往右侧 **[Releases](../../releases)** 下载 **`Sophie2DualSense-v1.3.0-Standalone-DLL-Only.zip`**（里面只有 1 个 `XINPUT1_3.dll`）。
+2. 把 **`XINPUT1_3.dll`** 直接放到《苏菲的炼金工坊2》游戏根目录（与 `Atelier_Sophie_2.exe` 同级）：
    ```text
    Atelier Sophie 2/
    ├── Atelier_Sophie_2.exe
-   ├── XINPUT1_3.dll
-   └── Sophie2DualSense/
-       ├── Sophie2DualSenseCore.dll
-       ├── Sophie2DualSenseStudio.exe
-       ├── Sophie2DualSenseStudio.dll
-       ├── Sophie2DualSenseStudio.deps.json
-       └── Sophie2DualSenseStudio.runtimeconfig.json
+   └── XINPUT1_3.dll          <-- 只需要这 1 个文件！
    ```
-3. **通过 Steam 正常启动游戏**即可自动生效！
-4. 如需实时调参、试震、监控事件流或在开启 Steam 输入时桥接自适应扳机与灯条，运行 `Sophie2DualSense\Sophie2DualSenseStudio.exe`（需已安装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)）。
+3. **直接通过 Steam 启动游戏**即可！无论是否开启 Steam Input，4 声道 HD 触觉 + 自适应扳机 + 手柄内置扬声器 + 动态灯条全部自动生效；首次运行会在同目录生成纯文本 `Sophie2DualSense.json` 方便按需微调。
+
+### 方式二：完整版（附带可选的 Studio 图形调参面板）
+如果需要图形界面实时微调滑块、查看事件监控或试震，可下载 `Sophie2DualSense-v1.3.0-Full-With-Studio-win-x64.zip` 解压到游戏根目录，按需运行 `Sophie2DualSense\Sophie2DualSenseStudio.exe`（需 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)；平时不开面板也不影响游戏内任何功能）。
 
 ### 使用提示 · Tips
-- **USB 有线满血 HD 触觉**：请在 Windows 声音设置中确保 `扬声器 (DualSense Wireless Controller)` 处于**已启用**状态（无需设为默认播放设备，你的主音箱/耳机仍保持默认即可）。
-- **Steam 输入**：
-  - 开启 Steam 输入时：游戏内 4 声道 HD 触觉直接生效；后台打开 `Sophie2DualSenseStudio.exe` 即可自动桥接自适应扳机与灯条（顶部显示 `面板桥接`）。
-  - 关闭 Steam 输入时（Steam 右键游戏 → 属性 → 控制器 → 禁用 Steam 输入）：无需开面板，游戏内即可直连全部 HD 触觉 + 自适应扳机 + 灯条。
-- **卸载**：直接删除游戏根目录的 `XINPUT1_3.dll` 与 `Sophie2DualSense` 文件夹即可。
+- **USB 有线满血 HD 触觉 + 手柄扬声器**：请在 Windows 声音设置中确保 `扬声器 (DualSense Wireless Controller)` 处于**已启用**状态（无需设为默认播放设备，你的主音箱/耳机仍保持默认即可）。
+- **Steam 输入**：无需任何额外操作，开启或关闭 Steam Input 均可单文件直接驱动全部特性。
+- **卸载**：直接删除游戏根目录的 `XINPUT1_3.dll`（以及可选的 `Sophie2DualSense.json` / `Sophie2DualSense` 文件夹）即可。
 
 ---
 
